@@ -137,15 +137,15 @@ const TIMEOUT = 'Could not allocate processing resources within allotted timeout
 const nights = (n) => Array.from({ length: n }, (_, i) => i);
 alerts.push(...[
   // Ordination Wimmer: jede Nacht fehlgeschlagen, auch der Retry
-  ...nights(12).flatMap((n) => [veeam('ORD-WIMMER-SRV', n, 'failed', 'Backup Job NAS', { details: TIMEOUT }), veeam('ORD-WIMMER-SRV', n, 'failed', 'Backup Job NAS', { minutes: 95, retry: true, details: TIMEOUT })]),
+  ...nights(21).flatMap((n) => [veeam('ORD-WIMMER-SRV', n, 'failed', 'Backup Job NAS', { details: TIMEOUT }), veeam('ORD-WIMMER-SRV', n, 'failed', 'Backup Job NAS', { minutes: 95, retry: true, details: TIMEOUT })]),
   // Huber: NAS-Ziel zwei Nächte nicht erreichbar
   veeam('HUBER-SRV01', 3, 'failed', 'Backup Job NAS', { details: RPC }), veeam('HUBER-SRV01', 4, 'failed', 'Backup Job NAS', { details: RPC }),
   // Lang & Partner: Überwachung meldet auch Erfolge; eine Warnung, einmal Retry erfolgreich
-  ...nights(15).filter((n) => n > 0).flatMap((n) => (n === 5 ? [veeam('LANG-SRV-DC01', n, 'warning', 'Server täglich', { details: 'Changed block tracking is disabled for disk 1. Falling back to full scan.' })]
+  ...nights(21).filter((n) => n > 0).flatMap((n) => (n === 5 ? [veeam('LANG-SRV-DC01', n, 'warning', 'Server täglich', { details: 'Changed block tracking is disabled for disk 1. Falling back to full scan.' })]
     : n === 2 ? [veeam('LANG-SRV-DC01', n, 'failed', 'Server täglich', { details: 'Error: The network path was not found. Failed to connect to backup repository.' }), veeam('LANG-SRV-DC01', n, 'success', 'Server täglich', { minutes: 80, retry: true })]
       : [veeam('LANG-SRV-DC01', n, 'success', 'Server täglich')])),
   // Seeblick: meldet Erfolge, eine Nacht fehlt die Meldung ganz
-  ...nights(15).filter((n) => n > 0 && n !== 6).map((n) => veeam('SEEBLICK-SRV01', n, 'success', 'Hotel Backup')),
+  ...nights(21).filter((n) => n > 0 && n !== 6).map((n) => veeam('SEEBLICK-SRV01', n, 'success', 'Hotel Backup')),
   // Gruber: Vorwoche einmal fehlgeschlagen
   veeam('GRUBER-SRV', 9, 'failed', 'Backup GRUBER', { details: 'Error: Access is denied. Failed to create VSS snapshot.' }),
 ].filter(Boolean));

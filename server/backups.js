@@ -75,10 +75,10 @@ export function lastNight(now = Date.now(), hour = cutoff()) {
   return Number(hourFmt.format(new Date(now))) >= hour ? addDays(k, -1) : k;
 }
 
-/** sieben Tage (Mo–So) der Woche mit Versatz (0 = aktuelle Woche, -1 = Vorwoche …) */
-export function weekDays(offset = 0, now = Date.now()) {
-  const today = dayKey(now, 0);
-  const monday = addDays(today, -weekday(today) + offset * 7);
+/** sieben Tage (Mo–So) mit Versatz: 0 = Woche der letzten abgeschlossenen Nacht (am Montag also noch die Vorwoche), -1 = davor … */
+export function weekDays(offset = 0, now = Date.now(), hour = cutoff()) {
+  const base = lastNight(now, hour);
+  const monday = addDays(base, -weekday(base) + offset * 7);
   return Array.from({ length: 7 }, (_, i) => addDays(monday, i));
 }
 

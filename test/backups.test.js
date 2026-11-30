@@ -44,6 +44,9 @@ test('Sicherungsnacht: 00:35 Uhr zählt zum Vortag, Woche beginnt Montag', () =>
   const w = bk.weekDays(0, Date.parse('2026-11-27T10:00:00Z'));
   assert.deepEqual([w[0], w[6]], ['2026-11-23', '2026-11-29']);
   assert.equal(bk.weekDays(-1, Date.parse('2026-11-27T10:00:00Z'))[0], '2026-11-16');
+  // Montag: die Nacht So->Mo gehört noch zur Vorwoche, also zeigt "aktuell" die Vorwoche
+  assert.equal(bk.weekDays(0, Date.parse('2026-11-30T08:00:00Z'), 12)[0], '2026-11-23');
+  assert.equal(bk.weekDays(0, Date.parse('2026-12-01T08:00:00Z'), 12)[0], '2026-11-30');
   // letzte abgeschlossene Nacht: Freitag vormittags und nachmittags die Nacht Do->Fr
   assert.equal(bk.lastNight(Date.parse('2026-11-27T09:00:00Z'), 12), '2026-11-26');
   assert.equal(bk.lastNight(Date.parse('2026-11-27T15:00:00Z'), 12), '2026-11-26');
@@ -77,6 +80,7 @@ test('Wochentabelle aus dem Atera-Mock', async () => {
   assert.equal(r.successSeen, true);
   // aktuelle Woche nutzt den Speicher, Zukunft bleibt leer
   const cur = await bk.backupReport({ week: 0 });
-  assert.ok(cur.days.some((d) => d.today));
+  assert.ok(cur.days.some((d) => d.lastNight));
+  assert.notEqual(cur.totals.lastNightFailed, null);
   assert.ok(cur.customers.every((x) => x.cells.filter((_, i) => cur.days[i].future).every((y) => y.status === 'future')));
 });
