@@ -13,15 +13,16 @@ Live: https://cockpit.schwaiger-it.at · Stand: 03.12.2026
 | Backups | Wochentabelle je Kunde mit ✓ / ✗, Veeam-Ereignisse mit Beschreibung zum Aufklappen |
 | Security | Herstellermeldungen mit CVEs, betroffene Kunden, Tickets je Kunde anlegen |
 | Vertrieb | Kennzahlen: offene Angebote, Auftragseingang, Managed Services pro Monat |
-| Angebote | Wiedervorlage offener Angebote: nächster Schritt, Chance, Notizen, gewonnen/verloren |
+| Vertrieb › Angebote | Wiedervorlage offener Angebote: nächster Schritt, Chance, Notizen, gewonnen/verloren |
 | Finanzen | Nur Geschäftsführung/Buchhaltung: Kontostand, Forderungen, Umsatz, Wartungsverträge |
-| Angebotsboard | Angebot am Tablet beim Kunden, Unterschrift, direkt nach weclapp |
+| Vertrieb › Angebotsboard | Angebot am Tablet beim Kunden, Unterschrift, direkt nach weclapp |
 | Zeiten | SIT-Time eingebettet (time.schwaiger-it.at) |
 
 ## Verlauf
 
 | Datum | Änderung |
 |---|---|
+| 03.12.2026 | Angebote: mehrere Versionen eines Angebots als eine Zeile, Button „In weclapp öffnen“, Angebote und Angebotsboard als Unterpunkte von Vertrieb |
 | 03.12.2026 | Neue Seite **Angebote**: Wiedervorlage aller offenen weclapp-Angebote, Notizen, Chance, gewonnen/verloren schreibt nach weclapp |
 | 30.11.2026 | Backups: am Montag wird die Vorwoche gezeigt (letzte abgeschlossene Nacht) statt einer leeren Woche |
 | 27.11.2026 | Neue Seite **Backups**: Wochentabelle je Kunde mit Ereignisdetails |
@@ -36,6 +37,8 @@ Live: https://cockpit.schwaiger-it.at · Stand: 03.12.2026
 
 ### Bei euch zu erledigen
 - [ ] **Angebote mit echten Daten prüfen**: Liste ansehen, beim ersten „Verloren“ in weclapp kontrollieren, ob das Angebot auf „abgelehnt“ steht.
+- [ ] **Link „In weclapp öffnen“ prüfen**: Führt er direkt ins Angebot? Falls nicht, die Adresse eines geöffneten Angebots aus weclapp schicken, dann stelle ich das Format um (`WECLAPP_QUOTATION_URL`).
+- [ ] **Versionen prüfen**: Werden mehrere Versionen eines Angebots als eine Zeile gezeigt?
 - [ ] **Im Echtbetrieb noch nicht angesehen**: Meldungen pausieren, Security-Tickets an echte weclapp-Kunden, SIT-Time-Einbettung mit Microsoft-Anmeldung.
 - [ ] **Einkaufspreise an den weclapp-Artikeln pflegen**, sonst ist die Rentabilität der Wartungsverträge unvollständig.
 - [ ] **Stunden der Wartungsverträge stichprobenartig prüfen** (Finanzen → Wartungsverträge).

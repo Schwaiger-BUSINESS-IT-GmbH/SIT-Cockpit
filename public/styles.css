@@ -448,3 +448,12 @@ a.kpi-link .sub { color: var(--link); }
 .fu-body .field { margin-bottom: 12px; }
 .fu-body .field > label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
 .fu-body input, .fu-body textarea { min-height: 36px; border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font: inherit; background: var(--surface); color: var(--text); }
+/* Unterpunkte im Menü (Vertrieb > Angebote, Angebotsboard) */
+.side-nav a.sub { min-height: 36px; padding-left: 34px; font-size: 14px; }
+.side-nav a.sub svg { width: 15px; height: 15px; opacity: .85; }
+.side-nav a.parent-open { background: var(--side-2); }
+@media (max-width: 860px) { .side-nav a.sub { padding-left: 10px; font-size: inherit; } }
+.fu-ver { font-weight: 600; color: var(--text); }
+.fu-versions { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.fu-versions li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; }
+.fu-versions .num { margin-left: auto; font-weight: 600; }

@@ -2,11 +2,16 @@
 // Die Angebote selbst kommen live aus weclapp (persönlicher Token, weclapp-Rechte).
 // Wiedervorlage, nächster Schritt, Chance und Notizen speichert das Cockpit
 // (DATA_DIR/quotation-followups.json). "Gewonnen" / "Verloren" setzt den Status in weclapp.
+// Mehrere Versionen eines Angebots (gleiche Nummer bzw. "24100-2") werden zu einer Zeile
+// zusammengefasst; die Wiedervorlage gilt für das Angebot, nicht für die einzelne Version.
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
-import { request, unwrap, userNames } from './weclapp.js';
+import { request, unwrap, userNames, entityFields } from './weclapp.js';
 import { OPEN_QUOTATION } from './sales.js';
+import { baseNumber, versionNo, groupId, groupVersions } from './quotation-versions.js';
+
+export { baseNumber, groupId, groupVersions };
 
 const TZ = 'Europe/Vienna';
 const D = 864e5;
@@ -42,12 +47,29 @@ export function dueState(due, today) {
 }
 const ORDER = { overdue: 0, today: 1, none: 2, soon: 3, later: 4 };
 
+// ---------------------------------------------------------------- Versionen
+let versionFieldCache = { at: 0, field: undefined };
+/** Feld für die Angebotsversion laut Schema des Mandanten ("version" selbst ist der Änderungszähler) */
+async function versionField(token) {
+  if (versionFieldCache.field !== undefined && Date.now() - versionFieldCache.at < 6 * 3600e3) return versionFieldCache.field;
+  let field = null;
+  try {
+    const fields = await entityFields(token, 'quotation');
+    field = (fields || []).find((f) => /^quotationVersion(Number)?$/i.test(f)) || (fields || []).find((f) => /version/i.test(f) && f !== 'version' && !/id$/i.test(f)) || null;
+  } catch { /* ohne Schema: nur Nummernanhang */ }
+  versionFieldCache = { at: Date.now(), field };
+  return field;
+}
+
 async function openQuotations(token) {
+  const field = await versionField(token);
   const base = { 'status-in': JSON.stringify(OPEN_QUOTATION), sort: 'quotationDate', pageSize: 1000 };
   const props = 'id,quotationNumber,customerId,quotationDate,validTo,netAmount,status,responsibleUserId,lastModifiedDate';
-  // "commission" (Betreff/Kommission) ist Komfort – fehlt das Feld, ohne weiter
-  return get(token, '/quotation', { ...base, properties: `${props},commission` })
+  // "commission" (Betreff) und das Versionsfeld sind Komfort – lehnt weclapp sie ab, ohne weiter
+  const extra = ['commission', field].filter(Boolean).join(',');
+  const rows = await get(token, '/quotation', { ...base, properties: `${props},${extra}` })
     .catch((e) => (e.status === 400 ? get(token, '/quotation', { ...base, properties: props }) : Promise.reject(e)));
+  return { rows, field };
 }
 
 async function partyNames(token, ids) {
@@ -60,22 +82,40 @@ async function partyNames(token, ids) {
   return out;
 }
 
+export const quotationUrl = (q) => (config.weclappQuotationUrl && (config.weclappWebUrl || !config.weclappQuotationUrl.includes('{web}'))
+  ? config.weclappQuotationUrl.replace('{web}', config.weclappWebUrl).replace('{id}', encodeURIComponent(q.id)).replace('{number}', encodeURIComponent(q.quotationNumber || ''))
+  : null);
+
+/** gespeicherter Eintrag einer Gruppe; ältere Einträge je Angebots-ID werden übernommen */
+function recordOf(store, g) {
+  if (store[g.id]) return store[g.id];
+  const old = g.versions.map((v) => store[String(v.id)]).filter(Boolean).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
+  return old || null;
+}
+
 /** Liste für die Seite "Angebote" (+ Zusammenfassung für Startseite und Menü) */
 export async function followUpList(token, { userId, now = Date.now() } = {}) {
-  const rows = await openQuotations(token);
+  const { rows, field } = await openQuotations(token);
   const [names, users] = await Promise.all([
     partyNames(token, rows.map((q) => q.customerId)),
     userNames(token, rows.map((q) => q.responsibleUserId).filter(Boolean)),
   ]);
   const store = read();
   const today = dayOf(now);
-  const openIds = new Set(rows.map((q) => String(q.id)));
+  const groups = groupVersions(rows, field);
+  const openKeys = new Set([...groups.map((g) => g.id), ...rows.map((q) => String(q.id))]);
 
+  // Übernahme alter Einträge (je Angebots-ID) auf die Gruppe
+  let dirty = false;
+  for (const g of groups) {
+    if (store[g.id]) continue;
+    const rec = recordOf(store, g);
+    if (rec) { store[g.id] = rec; for (const v of g.versions) delete store[String(v.id)]; dirty = true; }
+  }
   // Aufräumen: Einträge zu Angeboten, die in weclapp nicht mehr offen sind (angenommen, abgelehnt …),
   // werden als "erledigt in weclapp" markiert und nach 90 Tagen entfernt
-  let dirty = false;
   for (const [id, rec] of Object.entries(store)) {
-    if (openIds.has(id)) {
+    if (openKeys.has(id)) {
       if (rec.closed) { delete rec.closed; dirty = true; } // wieder geöffnet
       continue;
     }
@@ -84,18 +124,24 @@ export async function followUpList(token, { userId, now = Date.now() } = {}) {
   }
   if (dirty) write(store);
 
-  const items = rows.map((q) => {
-    const id = String(q.id);
-    const rec = store[id] || {};
+  const items = groups.map((g) => {
+    const q = g.versions[0];
+    const rec = store[g.id] || {};
+    const first = g.versions.reduce((m, v) => Math.min(m, n(v.quotationDate) || m), n(q.quotationDate) || Infinity);
     const base = {
-      id, number: q.quotationNumber || '', customerId: q.customerId ? String(q.customerId) : null, customer: names[q.customerId] || '',
-      subject: q.commission || '', date: n(q.quotationDate) || null, validTo: n(q.validTo) || null, net: n(q.netAmount), status: q.status,
+      id: g.id, quotationId: String(q.id), number: q.quotationNumber || '', version: versionNo(q, field),
+      customerId: q.customerId ? String(q.customerId) : null, customer: names[q.customerId] || '',
+      subject: q.commission || '', date: n(q.quotationDate) || null, firstDate: Number.isFinite(first) ? first : null,
+      validTo: n(q.validTo) || null, net: n(q.netAmount), status: q.status,
       responsibleId: q.responsibleUserId ? String(q.responsibleUserId) : null, responsible: users[q.responsibleUserId] || '',
+      url: quotationUrl(q),
+      versions: g.versions.map((v) => ({ id: String(v.id), number: v.quotationNumber || '', version: versionNo(v, field), date: n(v.quotationDate) || null, net: n(v.netAmount), status: v.status, url: quotationUrl(v) })),
     };
-    const due = dueOf(base, store[id]);
+    // Wiedervorlage ab der neuesten Version (eine neue Version setzt die automatische Frist neu)
+    const due = dueOf(base, store[g.id]);
     return {
       ...base,
-      ageDays: base.date ? Math.max(0, Math.floor((now - base.date) / D)) : null,
+      ageDays: base.firstDate ? Math.max(0, Math.floor((now - base.firstDate) / D)) : null,
       expired: !!(base.validTo && base.validTo < now),
       due, dueAuto: !('due' in rec), dueState: dueState(due, today),
       step: rec.step || '', chance: rec.chance || 'open',
@@ -110,11 +156,11 @@ export async function followUpList(token, { userId, now = Date.now() } = {}) {
     .map(([id, r]) => ({ id, number: r.number || '', customer: r.customer || '', net: r.net || 0, ...r.closed }))
     .sort((a, b) => b.at - a.at).slice(0, 15);
   return {
-    today, generatedAt: now, firstFollowUpDays: config.quotationFirstFollowUpDays,
+    today, generatedAt: now, firstFollowUpDays: config.quotationFirstFollowUpDays, versionField: field,
     lostReasons: LOST_REASONS,
     items, closed,
     totals: {
-      count: items.length, net: items.reduce((s, x) => s + x.net, 0),
+      count: items.length, versions: rows.length, net: items.reduce((s, x) => s + x.net, 0),
       due: due.length, dueMine: due.filter(mine).length, dueNet: due.reduce((s, x) => s + x.net, 0),
       hot: items.filter((x) => x.chance === 'hot').length, hotNet: items.filter((x) => x.chance === 'hot').reduce((s, x) => s + x.net, 0),
       noStep: items.filter((x) => !x.step && !x.notes.length).length,
@@ -122,16 +168,12 @@ export async function followUpList(token, { userId, now = Date.now() } = {}) {
   };
 }
 
-async function loadOpen(token, id) {
-  const [q] = await get(token, '/quotation', { 'id-eq': id, properties: 'id,quotationNumber,customerId,netAmount,status', pageSize: 1 });
-  if (!q) throw bad('Angebot nicht gefunden', 404);
-  return q;
-}
+const validId = (id) => /^[\w.-]{1,100}$/.test(String(id || ''));
 
-/** Wiedervorlage, nächsten Schritt, Chance setzen und/oder Notiz anhängen */
+/** Wiedervorlage, nächsten Schritt, Chance setzen und/oder Notiz anhängen (id = Gruppen-ID) */
 export function updateFollowUp(id, patch, user, now = Date.now()) {
   id = String(id || '');
-  if (!/^[\w-]{1,40}$/.test(id)) throw bad('Angebot fehlt');
+  if (!validId(id)) throw bad('Angebot fehlt');
   const store = read();
   const rec = store[id] || {};
   const p = patch || {};
@@ -154,46 +196,62 @@ export function updateFollowUp(id, patch, user, now = Date.now()) {
   return rec;
 }
 
-/** Gewonnen / Verloren: Status in weclapp setzen und im Verlauf festhalten */
-export async function closeQuotation(token, id, { outcome, reason, note } = {}, user, now = Date.now()) {
-  id = String(id || '');
-  if (!['won', 'lost'].includes(outcome)) throw bad('Ungültiges Ergebnis');
-  if (outcome === 'lost' && !LOST_REASONS.includes(reason)) throw bad('Bitte einen Grund wählen');
-  const q = await loadOpen(token, id);
-  if (!OPEN_QUOTATION.includes(q.status)) throw bad('Angebot ist in weclapp nicht mehr offen', 409);
-
-  let status = outcome === 'won' ? 'ACCEPTED' : 'REJECTED';
+async function setStatus(token, id, status) {
   try {
     await request(token, 'POST', `/quotation/id/${encodeURIComponent(id)}/updateStatus`, { body: { status } });
+    return status;
   } catch (e) {
     // ältere Mandanten kennen "abgelehnt" nicht -> storniert
-    if (outcome !== 'lost' || e.status !== 400) throw e;
-    status = 'CANCELLED';
-    await request(token, 'POST', `/quotation/id/${encodeURIComponent(id)}/updateStatus`, { body: { status } });
+    if (status !== 'REJECTED' || e.status !== 400) throw e;
+    await request(token, 'POST', `/quotation/id/${encodeURIComponent(id)}/updateStatus`, { body: { status: 'CANCELLED' } });
+    return 'CANCELLED';
   }
-
-  const store = read();
-  const rec = store[id] || {};
-  const text = String(note || '').trim().slice(0, 1000);
-  (rec.notes ||= []).push({ at: now, by: user || '', text: outcome === 'won' ? `Gewonnen${text ? `: ${text}` : ''}` : `Verloren (${reason})${text ? `: ${text}` : ''}` });
-  rec.closed = { outcome, reason: outcome === 'lost' ? reason : '', status, at: now, by: user || '' };
-  rec.number = q.quotationNumber || '';
-  rec.net = n(q.netAmount);
-  rec.customer = (await partyNames(token, [q.customerId]))[q.customerId] || '';
-  rec.updatedAt = now;
-  rec.updatedBy = user || '';
-  store[id] = rec;
-  write(store);
-  return { id, status, closed: rec.closed };
 }
 
-/** Wiedervorlage + letzte Notiz an Angebotszeilen hängen (Kundenseite); items: [{ id, date }] */
-export function withFollowUps(items, now = Date.now()) {
+/**
+ * Gewonnen / Verloren für ein Angebot mit allen offenen Versionen.
+ * Gewonnen: gewählte Version (Standard: neueste) -> angenommen, übrige Versionen -> abgelehnt.
+ * Verloren: alle offenen Versionen -> abgelehnt.
+ */
+export async function closeQuotation(token, id, { outcome, reason, note, versionId } = {}, user, now = Date.now()) {
+  id = String(id || '');
+  if (!validId(id)) throw bad('Angebot fehlt');
+  if (!['won', 'lost'].includes(outcome)) throw bad('Ungültiges Ergebnis');
+  if (outcome === 'lost' && !LOST_REASONS.includes(reason)) throw bad('Bitte einen Grund wählen');
+  const { rows, field } = await openQuotations(token);
+  const g = groupVersions(rows, field).find((x) => x.id === id || x.versions.some((v) => String(v.id) === id));
+  if (!g) throw bad('Angebot ist in weclapp nicht mehr offen', 409);
+  const winner = outcome === 'won' ? (versionId ? g.versions.find((v) => String(v.id) === String(versionId)) : g.versions[0]) : null;
+  if (outcome === 'won' && !winner) throw bad('Version nicht gefunden');
+
+  const results = [];
+  if (winner) results.push({ id: String(winner.id), number: winner.quotationNumber, status: await setStatus(token, winner.id, 'ACCEPTED') });
+  for (const v of g.versions.filter((x) => x !== winner)) results.push({ id: String(v.id), number: v.quotationNumber, status: await setStatus(token, v.id, 'REJECTED') });
+
+  const main = winner || g.versions[0];
+  const store = read();
+  const rec = store[g.id] || recordOf(store, g) || {};
+  const text = String(note || '').trim().slice(0, 1000);
+  const vtxt = g.versions.length > 1 && winner ? ` (Version ${versionNo(winner, field)})` : '';
+  (rec.notes ||= []).push({ at: now, by: user || '', text: outcome === 'won' ? `Gewonnen${vtxt}${text ? `: ${text}` : ''}` : `Verloren (${reason})${text ? `: ${text}` : ''}` });
+  rec.closed = { outcome, reason: outcome === 'lost' ? reason : '', status: results[0].status, at: now, by: user || '', versions: results.length };
+  rec.number = main.quotationNumber || '';
+  rec.net = n(main.netAmount);
+  rec.customer = (await partyNames(token, [main.customerId]))[main.customerId] || '';
+  rec.updatedAt = now;
+  rec.updatedBy = user || '';
+  store[g.id] = rec;
+  write(store);
+  return { id: g.id, results, closed: rec.closed };
+}
+
+/** Wiedervorlage + letzte Notiz an Angebotszeilen hängen (Kundenseite); items: [{ id, number, date }] */
+export function withFollowUps(items, customerId, now = Date.now()) {
   const store = read();
   const today = dayOf(now);
   return items.map((q) => {
-    const rec = store[String(q.id)];
+    const rec = store[groupId(customerId, q.number)] || store[String(q.id)];
     const due = dueOf({ date: n(q.date) }, rec);
-    return { ...q, followUp: { due, dueState: dueState(due, today), step: rec?.step || '', chance: rec?.chance || 'open', lastNote: rec?.notes?.[rec.notes.length - 1] || null } };
+    return { ...q, url: quotationUrl({ id: q.id, quotationNumber: q.number }), followUp: { due, dueState: dueState(due, today), step: rec?.step || '', chance: rec?.chance || 'open', lastNote: rec?.notes?.[rec.notes.length - 1] || null } };
   });
 }

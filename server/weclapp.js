@@ -509,6 +509,13 @@ function schemaProps(doc, schema, seen = new Set()) {
   for (const part of [...(schema.allOf || []), ...(schema.oneOf || []), ...(schema.anyOf || [])]) out = { ...schemaProps(doc, part, seen), ...out };
   return out;
 }
+/** Feldnamen einer Entität laut openapi.json des Mandanten (z. B. 'quotation'); null, wenn nicht lesbar */
+export async function entityFields(token, entity) {
+  const doc = await openapi(token);
+  const schemas = doc.components?.schemas || doc.definitions || {};
+  const key = Object.keys(schemas).find((k) => k.toLowerCase() === entity.toLowerCase());
+  return key ? Object.keys(schemaProps(doc, schemas[key])) : null;
+}
 const propSummary = (doc, props) => Object.fromEntries(Object.entries(props).map(([k, v]) => {
   const t = v.$ref ? v.$ref.split('/').pop() : v.type === 'array' ? `array<${v.items?.$ref?.split('/').pop() || v.items?.type || '?'}>` : v.type || (v.allOf ? v.allOf.map((x) => x.$ref?.split('/').pop()).join('|') : '?');
   return [k, v.readOnly ? `${t} (ro)` : t];

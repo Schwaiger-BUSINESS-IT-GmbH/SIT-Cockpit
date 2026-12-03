@@ -5,6 +5,7 @@
 import { config } from './config.js';
 import { request, unwrap } from './weclapp.js';
 import { activeContracts, contractsOfParty } from './contracts.js';
+import { groupVersions } from './quotation-versions.js';
 
 const get = (token, path, query) => request(token, 'GET', path, { query }).then(unwrap);
 const n = (v) => (v == null || v === '' ? 0 : Number(v) || 0);
@@ -124,7 +125,7 @@ export async function dashboard(token, { userId }) {
   const sixMonthsAgo = monthStart(new Date(new Date().getFullYear(), new Date().getMonth() - 5, 1));
   const closed = await closedTicketStatusIds(token);
 
-  const [quotations, accepted, orders, intake, tickets, contracts, myTime] = await Promise.all([
+  let [quotations, accepted, orders, intake, tickets, contracts, myTime] = await Promise.all([
     section(get(token, '/quotation', {
       'status-in': JSON.stringify(OPEN_QUOTATION),
       properties: 'id,quotationNumber,customerId,quotationDate,validTo,netAmount,status,responsibleUserId',
@@ -154,9 +155,13 @@ export async function dashboard(token, { userId }) {
   ]);
 
   if (Array.isArray(quotations)) {
+    // mehrere Versionen eines Angebots nur einmal zählen (neueste Version)
+    const all = quotations;
+    quotations = groupVersions(all, null).map((g) => g.versions[0]);
     const followUp = quotations.filter((q) => n(q.quotationDate) && now - q.quotationDate > config.quotationFollowUpDays * 864e5);
     out.quotations = {
       count: quotations.length,
+      versions: all.length,
       net: sum(quotations, 'netAmount'),
       followUpCount: followUp.length,
       followUpNet: sum(followUp, 'netAmount'),

@@ -70,9 +70,9 @@ test('Gewonnen / Verloren setzt den Status in weclapp', async () => {
   const [a, b] = d.items;
   await assert.rejects(fu.closeQuotation(TOKEN, b.id, { outcome: 'lost' }, 'Rene'), /Grund/);
   const lost = await fu.closeQuotation(TOKEN, b.id, { outcome: 'lost', reason: 'Preis', note: 'Mitbewerber günstiger' }, 'Rene');
-  assert.equal(lost.status, 'REJECTED');
+  assert.ok(lost.results.every((r) => r.status === 'REJECTED'));
   const won = await fu.closeQuotation(TOKEN, a.id, { outcome: 'won' }, 'Rene');
-  assert.equal(won.status, 'ACCEPTED');
+  assert.equal(won.results[0].status, 'ACCEPTED');
   await assert.rejects(fu.closeQuotation(TOKEN, a.id, { outcome: 'won' }, 'Rene'), /nicht mehr offen/);
   const d2 = await fu.followUpList(TOKEN, {});
   assert.equal(d2.items.length, d.items.length - 2);
@@ -85,4 +85,35 @@ test('Kundenseite: Wiedervorlage an Angebotszeilen', () => {
   const [row] = fu.withFollowUps([{ id: 'x1', date: Date.now() - 20 * 864e5 }]);
   assert.equal(row.followUp.dueState, 'overdue');
   assert.equal(row.followUp.chance, 'open');
+});
+
+test('Versionen: Nummernanhang erkennen, gleiche Nummer zusammenfassen', () => {
+  assert.equal(fu.baseNumber('24100-2'), '24100');
+  assert.equal(fu.baseNumber('24100/3'), '24100');
+  assert.equal(fu.baseNumber('AN-24100 V2'), 'AN-24100');
+  assert.equal(fu.baseNumber('24100'), '24100');
+  assert.equal(fu.baseNumber('AN-2024-117'), 'AN-2024-117'); // dreistellig = keine Version
+  const g = fu.groupVersions([
+    { id: '1', customerId: '7', quotationNumber: '500', quotationVersion: 1, quotationDate: 1 },
+    { id: '2', customerId: '7', quotationNumber: '500', quotationVersion: 2, quotationDate: 2 },
+    { id: '3', customerId: '7', quotationNumber: '500-3', quotationDate: 3 },
+    { id: '4', customerId: '8', quotationNumber: '500', quotationDate: 1 },
+  ], 'quotationVersion');
+  assert.equal(g.length, 2);
+  assert.deepEqual(g.find((x) => x.versions.length === 3).versions.map((v) => v.id), ['3', '2', '1']);
+});
+
+test('Mock: zwei Versionen = eine Zeile, Verloren lehnt alle Versionen ab', async () => {
+  const d = await fu.followUpList(TOKEN, {});
+  assert.equal(d.versionField, 'quotationVersion');
+  const x = d.items.find((i) => i.versions.length === 2);
+  assert.ok(x, 'zusammengefasste Zeile');
+  assert.equal(x.version, 2);
+  assert.equal(x.net, x.versions[0].net); // Betrag der neuesten Version, nicht doppelt
+  assert.equal(d.totals.versions, d.totals.count + 1);
+  const r = await fu.closeQuotation(TOKEN, x.id, { outcome: 'lost', reason: 'Preis' }, 'Rene');
+  assert.equal(r.results.length, 2);
+  assert.ok(r.results.every((y) => y.status === 'REJECTED'));
+  const d2 = await fu.followUpList(TOKEN, {});
+  assert.ok(!d2.items.some((i) => i.id === x.id));
 });

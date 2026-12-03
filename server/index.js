@@ -149,7 +149,7 @@ api.get('/atera/customers/:id', h(async (req, res) => {
   // Zugehörigen weclapp-Kunden suchen (Kundennummer aus Atera-Feld, sonst Name)
   const party = await custmap.resolveParty(req.session.token, customer).catch(() => null);
   const weclapp = party ? await sales.customerFacts(req.session.token, party.id).catch((e) => ({ error: e.message })) : null;
-  if (weclapp?.quotations?.items) weclapp.quotations.items = followup.withFollowUps(weclapp.quotations.items);
+  if (weclapp?.quotations?.items) weclapp.quotations.items = followup.withFollowUps(weclapp.quotations.items, party.id);
   res.json({ updatedAt: c.at, customer, party, weclapp, ticketLinks: tickets.ticketLinks(customer.id) });
 }));
 

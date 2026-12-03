@@ -169,7 +169,7 @@ r.get('/meta/openapi.json', (req, res) => res.json({ paths: {
 }, components: { schemas: {
   timeRecord: { properties: Object.fromEntries(TR_FIELDS.map((f) => [f, {}])) },
   task: P('id', 'subject', 'articleId', 'entityReferences', 'assignees'),
-  quotation: P('id', 'customerId', 'quotationNumber', 'quotationDate', 'validTo', 'status', 'netAmount', 'grossAmount', 'commission', 'recordComment', 'quotationItems'),
+  quotation: P('id', 'version', 'quotationVersion', 'customerId', 'quotationNumber', 'responsibleUserId', 'quotationDate', 'validTo', 'status', 'netAmount', 'grossAmount', 'commission', 'recordComment', 'quotationItems'),
   quotationItem: P('articleId', 'quantity', 'unitPrice', 'manualUnitPrice', 'positionNumber', 'title', 'description', 'discountPercentage'),
   salesOrder: P('orderNumber', 'orderDate', 'customerId', 'netAmount', 'status', 'quotationId', 'invoiced'),
   salesInvoice: P('invoiceNumber', 'customerId', 'invoiceDate', 'dueDate', 'grossAmount', 'netAmount', 'paid', 'paymentStatus', 'status'),

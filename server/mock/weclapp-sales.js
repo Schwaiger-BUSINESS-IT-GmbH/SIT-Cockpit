@@ -31,13 +31,13 @@ export function registerSales(r, { applyFilters, parties, tickets, timeRecords, 
 
   // Angebote
   const quotations = [];
-  const owner = ['101', '102', '101', '', '102', '101', '101', '102'];
-  const subjects = ['Managed Clients + Firewall', 'Server-Erneuerung', 'Microsoft 365 Umstellung', 'Backup & Notfallplan', 'Netzwerk-Erweiterung', 'Managed Services', 'Arbeitsplätze', 'Firewall'];
-  const addQuotation = (partyId, days, status, items) => {
+  const owner = ['101', '102', '101', '', '102', '101', '101', '102', '101'];
+  const subjects = ['Managed Clients + Firewall', 'Server-Erneuerung', 'Microsoft 365 Umstellung', 'Backup & Notfallplan', 'Netzwerk-Erweiterung', 'Managed Services', 'Arbeitsplätze', 'Firewall', 'Microsoft 365 Umstellung'];
+  const addQuotation = (partyId, days, status, items, { number, version = 1 } = {}) => {
     const quotationItems = items.map(([articleId, quantity], i) => ({ id: `qi${quotations.length}-${i}`, articleId, quantity: String(quantity), unitPrice: String(priceOf(articleId)), positionNumber: i + 1 }));
     const net = quotationItems.reduce((s, it) => s + Number(it.unitPrice) * Number(it.quantity), 0);
     quotations.push({
-      id: String(3000 + quotations.length), quotationNumber: String(24100 + quotations.length), customerId: partyId, status,
+      id: String(3000 + quotations.length), quotationNumber: number || String(24100 + quotations.length), quotationVersion: version, customerId: partyId, status,
       responsibleUserId: owner[quotations.length] || null, commission: subjects[quotations.length] || '',
       quotationDate: ago(days), validTo: ago(days - 30), lastModifiedDate: ago(Math.max(days - 2, 0)), netAmount: net.toFixed(2), grossAmount: (net * 1.2).toFixed(2), quotationItems,
     });
@@ -50,6 +50,8 @@ export function registerSales(r, { applyFilters, parties, tickets, timeRecords, 
   addQuotation('507', 5, 'ACCEPTED', [['800', 8], ['801', 10]]);
   addQuotation('502', 12, 'ACCEPTED', [['802', 9], ['803', 9]]);
   addQuotation('505', 60, 'REJECTED', [['800', 6]]);
+  // zweite Version eines offenen Angebots (gleiche Nummer, neuere Version, günstiger)
+  addQuotation('511', 6, 'OPEN', [['800', 4], ['801', 4], ['809', 1]], { number: '24102', version: 2 });
 
   // Aufträge der letzten Monate
   const salesOrders = [];
