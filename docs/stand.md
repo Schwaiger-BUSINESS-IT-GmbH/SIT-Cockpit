@@ -1,0 +1,50 @@
+# SIT-Cockpit – Stand, Verlauf und offene Punkte
+
+Laufend gepflegt. Technische Details (Einrichtung, Ampel-Regeln, Betrieb in Azure) stehen in der [README](../README.md).
+
+Live: https://cockpit.schwaiger-it.at · Stand: 03.12.2026
+
+## Was das Cockpit heute kann
+
+| Menüpunkt | Wofür |
+|---|---|
+| Start | Überblick und „Braucht Aufmerksamkeit“: kritische Kunden, ausgenutzte Sicherheitslücken, fehlgeschlagene Backups, fällige Angebote, überfällige Rechnungen |
+| Kunden & Geräte | Ampel über Server und Firewalls aller Kunden (Atera), Ticket aus einem Problem, Meldungen je Kunde oder Gerät pausieren |
+| Backups | Wochentabelle je Kunde mit ✓ / ✗, Veeam-Ereignisse mit Beschreibung zum Aufklappen |
+| Security | Herstellermeldungen mit CVEs, betroffene Kunden, Tickets je Kunde anlegen |
+| Vertrieb | Kennzahlen: offene Angebote, Auftragseingang, Managed Services pro Monat |
+| Angebote | Wiedervorlage offener Angebote: nächster Schritt, Chance, Notizen, gewonnen/verloren |
+| Finanzen | Nur Geschäftsführung/Buchhaltung: Kontostand, Forderungen, Umsatz, Wartungsverträge |
+| Angebotsboard | Angebot am Tablet beim Kunden, Unterschrift, direkt nach weclapp |
+| Zeiten | SIT-Time eingebettet (time.schwaiger-it.at) |
+
+## Verlauf
+
+| Datum | Änderung |
+|---|---|
+| 03.12.2026 | Neue Seite **Angebote**: Wiedervorlage aller offenen weclapp-Angebote, Notizen, Chance, gewonnen/verloren schreibt nach weclapp |
+| 30.11.2026 | Backups: am Montag wird die Vorwoche gezeigt (letzte abgeschlossene Nacht) statt einer leeren Woche |
+| 27.11.2026 | Neue Seite **Backups**: Wochentabelle je Kunde mit Ereignisdetails |
+| 24.11.2026 | SIT-Time wird eingebettet statt kopiert – immer aktuell |
+| 24.11.2026 | Meldungen je Kunde oder Gerät pausieren |
+| 24.11.2026 | Neue Seite **Security**, Tickets je betroffenem Kunden |
+| 22.11.2026 | Finanzen: Wartungsverträge je Kunde, Kunden ohne Vertrag, Rentabilität |
+| 19.11.2026 | Startseite, Finanzen getrennt vom Vertrieb, nächtliche Datensicherung, eigene Domain |
+| 18.11.2026 | Erste Version: Atera-Übersicht, Vertrieb, Angebotsboard, Kundenzuordnung, Ticket aus Problem |
+
+## Offene Punkte
+
+### Bei euch zu erledigen
+- [ ] **Angebote mit echten Daten prüfen**: Liste ansehen, beim ersten „Verloren“ in weclapp kontrollieren, ob das Angebot auf „abgelehnt“ steht.
+- [ ] **Im Echtbetrieb noch nicht angesehen**: Meldungen pausieren, Security-Tickets an echte weclapp-Kunden, SIT-Time-Einbettung mit Microsoft-Anmeldung.
+- [ ] **Einkaufspreise an den weclapp-Artikeln pflegen**, sonst ist die Rentabilität der Wartungsverträge unvollständig.
+- [ ] **Stunden der Wartungsverträge stichprobenartig prüfen** (Finanzen → Wartungsverträge).
+- [ ] Optional: In Atera für Veeam, Ereignis-ID 190 die Stufe **„Information“** mitüberwachen. Dann zeigen die Backups echte Erfolgs-Haken statt „kein Fehler gemeldet“.
+- [ ] Aufräumen: Deploy-Key bzw. GitHub-Secret `SIT_TIME_DEPLOY_KEY` löschen, falls angelegt (wird nicht mehr gebraucht).
+
+### Beim Cockpit
+- [ ] Alte Timer-Daten der früheren SIT-Time-Kopie liegen noch im Cockpit-Datenordner (stören nicht, können weg).
+
+## Ideen für danach
+- **Wochenmail am Montag** je Mitarbeiter: fällige Angebote, fehlgeschlagene Backups, kritische Sicherheitslücken.
+- Verlorene Angebote auswerten: Gründe und Summen pro Quartal.

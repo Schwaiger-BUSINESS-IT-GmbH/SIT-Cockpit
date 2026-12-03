@@ -12,6 +12,8 @@ Steuerzentrale von Schwaiger Business IT – vier Bereiche in einer App, ein Log
 | **Security** | Sicherheitsmeldungen von Fortinet, Microsoft (Patchday je Produkt), Synology, Veeam, 3CX u. a. mit CVEs, CVSS, EPSS und „aktiv ausgenutzt“ (CISA KEV); betroffene Kunden aus den Atera-Geräten; Bearbeitungsstatus je Meldung; aus einer Meldung je betroffenem Kunden ein weclapp-Ticket anlegen. Produktliste in `config/security.json`. | CISA, Hersteller, NVD, FIRST, Atera |
 | **Zeiten** | SIT-Time (Ticket-Zeiterfassung, Arbeitszeit) – die eigene App `time.schwaiger-it.at` eingebettet, immer aktuell, dieselben Timer wie am Handy. | SIT-Time |
 
+Stand, Änderungsverlauf und offene Punkte: [docs/stand.md](docs/stand.md)
+
 ## Schnellstart (Demo mit Beispieldaten)
 
 Voraussetzung: Node.js ≥ 20.12
