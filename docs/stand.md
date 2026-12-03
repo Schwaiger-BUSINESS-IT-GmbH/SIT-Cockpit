@@ -14,8 +14,8 @@ Live: https://cockpit.schwaiger-it.at · Stand: 03.12.2026
 | Security | Herstellermeldungen mit CVEs, betroffene Kunden, Tickets je Kunde anlegen |
 | Vertrieb | Kennzahlen: offene Angebote, Auftragseingang, Managed Services pro Monat |
 | Vertrieb › Angebote | Wiedervorlage offener Angebote: nächster Schritt, Chance, Notizen, gewonnen/verloren |
-| Finanzen | Nur Geschäftsführung/Buchhaltung: Kontostand, Forderungen, Umsatz, Wartungsverträge |
 | Vertrieb › Angebotsboard | Angebot am Tablet beim Kunden, Unterschrift, direkt nach weclapp |
+| Finanzen | Nur Geschäftsführung/Buchhaltung: Kontostand, Forderungen, Umsatz, Wartungsverträge |
 | Zeiten | SIT-Time eingebettet (time.schwaiger-it.at) |
 
 ## Verlauf
