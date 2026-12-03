@@ -77,6 +77,10 @@ export function registerSales(r, { applyFilters, parties, tickets, timeRecords, 
   const q509 = qOf('509');
   q509.legacy = true; // altes Angebot: updateStatus geht nicht
   q509.quotationType = 'SALES_ORDER'; // wie in weclapp: accept mit NONE geht dann nicht
+  // teilweise übernommen: Auftrag aus dem Angebot, Angebot steht in weclapp aber noch auf "offen"
+  addQuotation('502', 90, 'OPEN', [['800', 3], ['805', 1]]);
+  const qPart = quotations[quotations.length - 1];
+  salesOrders.push({ id: '4901', orderNumber: '1106', customerId: qPart.customerId, orderDate: ago(30), netAmount: (Number(qPart.netAmount) * 0.6).toFixed(2), status: 'ORDER_CONFIRMATION_PRINTED', invoiced: false, quotationId: qPart.id });
 
   // ---------- Finanzdaten (Demo) ----------
   let seed = 7;

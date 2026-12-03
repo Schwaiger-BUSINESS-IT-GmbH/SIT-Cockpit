@@ -98,6 +98,26 @@ function recordOf(store, g) {
   return old || null;
 }
 
+// ---------------------------------------------------------------- Auftrag aus dem Angebot
+/**
+ * Aufträge, die aus einem Angebot entstanden sind (salesOrder.quotationId). weclapp lässt das
+ * Angebot z. B. bei teilweiser Übernahme auf "offen" – solche Angebote sind nicht mehr offen.
+ * Ergebnis: { [quotationId]: [{ id, number, date, net, url }] }; Fehler -> {} (dann wie bisher).
+ */
+export async function ordersFromQuotations(token, quotationIds) {
+  const ids = [...new Set(quotationIds.filter(Boolean).map(String))];
+  const out = {};
+  const origin = webOrigin();
+  for (let i = 0; i < ids.length; i += 100) {
+    const rows = await get(token, '/salesOrder', { 'quotationId-in': JSON.stringify(ids.slice(i, i + 100)), properties: 'id,orderNumber,orderDate,netAmount,status,quotationId', pageSize: 1000 });
+    for (const o of rows) {
+      if (!o.quotationId || o.status === 'CANCELLED') continue;
+      (out[String(o.quotationId)] ||= []).push({ id: String(o.id), number: o.orderNumber || '', date: n(o.orderDate) || null, net: n(o.netAmount), url: origin ? `${origin}/app/salesOrder/${encodeURIComponent(o.id)}` : null });
+    }
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- nachträglich angenommen
 /** IDs der Angebote, die nachträglich als gewonnen markiert wurden, weil der Kunde schon über
  *  einen freien Auftrag / eine Rechnung beauftragt hatte (für "Angenommen diesen Monat") */
@@ -138,7 +158,8 @@ export async function followUpList(token, { userId, now = Date.now() } = {}) {
   }
   if (dirty) write(store);
 
-  const items = groups.map((g) => {
+  const linked = await ordersFromQuotations(token, rows.map((q) => q.id)).catch(() => ({}));
+  const all = groups.map((g) => {
     const q = g.versions[0];
     const rec = store[g.id] || {};
     const first = g.versions.reduce((m, v) => Math.min(m, n(v.quotationDate) || m), n(q.quotationDate) || Infinity);
@@ -149,6 +170,7 @@ export async function followUpList(token, { userId, now = Date.now() } = {}) {
       validTo: n(q.validTo) || null, net: n(q.netAmount), status: q.status,
       responsibleId: q.responsibleUserId ? String(q.responsibleUserId) : null, responsible: users[q.responsibleUserId] || '',
       url: quotationUrl(q),
+      orders: g.versions.flatMap((v) => linked[String(v.id)] || []),
       versions: g.versions.map((v) => ({ id: String(v.id), number: v.quotationNumber || '', version: versionNo(v, field), date: n(v.quotationDate) || null, net: n(v.netAmount), status: v.status, url: quotationUrl(v) })),
     };
     // Wiedervorlage ab der neuesten Version (eine neue Version setzt die automatische Frist neu)
@@ -163,6 +185,9 @@ export async function followUpList(token, { userId, now = Date.now() } = {}) {
       updatedAt: rec.updatedAt || null, updatedBy: rec.updatedBy || '',
     };
   }).sort((a, b) => ORDER[a.dueState] - ORDER[b.dueState] || (a.due || '').localeCompare(b.due || '') || (a.date || 0) - (b.date || 0));
+  // Angebote mit Auftrag stehen in weclapp noch auf "offen", sind aber erledigt -> eigene Liste
+  const items = all.filter((x) => !x.orders.length);
+  const withOrder = all.filter((x) => x.orders.length);
 
   const mine = (x) => !userId || !x.responsibleId || x.responsibleId === String(userId);
   const due = items.filter((x) => x.dueState === 'overdue' || x.dueState === 'today');
@@ -172,12 +197,13 @@ export async function followUpList(token, { userId, now = Date.now() } = {}) {
   return {
     today, generatedAt: now, firstFollowUpDays: config.quotationFirstFollowUpDays, versionField: field,
     lostReasons: LOST_REASONS,
-    items, closed,
+    items, withOrder, closed,
     totals: {
-      count: items.length, versions: rows.length, net: items.reduce((s, x) => s + x.net, 0),
+      count: items.length, versions: items.reduce((s, x) => s + x.versions.length, 0), net: items.reduce((s, x) => s + x.net, 0),
       due: due.length, dueMine: due.filter(mine).length, dueNet: due.reduce((s, x) => s + x.net, 0),
       hot: items.filter((x) => x.chance === 'hot').length, hotNet: items.filter((x) => x.chance === 'hot').reduce((s, x) => s + x.net, 0),
       noStep: items.filter((x) => !x.step && !x.notes.length).length,
+      withOrder: withOrder.length, withOrderNet: withOrder.reduce((s, x) => s + x.net, 0),
     },
   };
 }

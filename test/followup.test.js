@@ -147,3 +147,19 @@ test('Mock: Legacy-Angebot verlieren setzt den Status direkt', async () => {
   assert.equal(r.results[0].legacy, true);
   assert.ok(r.results.every((z) => z.status === 'REJECTED'));
 });
+
+test('Angebot mit Auftrag (teilweise übernommen) zählt nicht als offen', async () => {
+  const d = await fu.followUpList(TOKEN, {});
+  assert.equal(d.totals.withOrder, 1);
+  const x = d.withOrder[0];
+  assert.equal(x.orders[0].number, '1106');
+  assert.match(x.orders[0].url || '', /\/app\/salesOrder\/4901$/);
+  assert.ok(!d.items.some((i) => i.id === x.id));
+  const { dashboard } = await import('../server/sales.js');
+  const dash = await dashboard(TOKEN, { userId: '101' });
+  assert.ok(!dash.quotations.list.some((q) => String(q.id) === x.quotationId));
+  const r = await fu.closeQuotation(TOKEN, x.id, { outcome: 'won', viaOrder: { kind: 'salesOrder', id: '4901', number: '1106' } }, 'Rene');
+  assert.equal(r.results[0].status, 'ACCEPTED');
+  assert.ok(fu.acceptedViaExistingOrder().has(x.quotationId));
+  assert.equal((await fu.followUpList(TOKEN, {})).totals.withOrder, 0);
+});

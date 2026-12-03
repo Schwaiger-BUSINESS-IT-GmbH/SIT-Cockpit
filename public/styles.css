@@ -458,3 +458,6 @@ a.kpi-link .sub { color: var(--link); }
 .fu-versions li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; }
 .fu-versions .num { margin-left: auto; font-weight: 600; }
 .modal .check span { line-height: 1.4; }
+.fu-chance.order { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-bd); }
+.fu-order { margin: 0 0 14px; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.fu-order a { color: inherit; font-weight: 600; }
