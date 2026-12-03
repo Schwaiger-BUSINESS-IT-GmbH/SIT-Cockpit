@@ -82,9 +82,15 @@ async function partyNames(token, ids) {
   return out;
 }
 
-export const quotationUrl = (q) => (config.weclappQuotationUrl && (config.weclappWebUrl || !config.weclappQuotationUrl.includes('{web}'))
-  ? config.weclappQuotationUrl.replace('{web}', config.weclappWebUrl).replace('{id}', encodeURIComponent(q.id)).replace('{number}', encodeURIComponent(q.quotationNumber || ''))
-  : null);
+const webOrigin = () => { try { return new URL(config.weclappWebUrl).origin; } catch { return ''; } };
+/** Link auf ein Angebot in weclapp, z. B. https://sit01.weclapp.com/app/quotation/384944 */
+export function quotationUrl(q) {
+  const t = config.weclappQuotationUrl;
+  if (!t || !q?.id) return null;
+  if ((t.includes('{origin}') && !webOrigin()) || (t.includes('{web}') && !config.weclappWebUrl)) return null;
+  return t.replace('{origin}', webOrigin()).replace('{web}', config.weclappWebUrl)
+    .replace('{id}', encodeURIComponent(q.id)).replace('{number}', encodeURIComponent(q.quotationNumber || ''));
+}
 
 /** gespeicherter Eintrag einer Gruppe; ältere Einträge je Angebots-ID werden übernommen */
 function recordOf(store, g) {

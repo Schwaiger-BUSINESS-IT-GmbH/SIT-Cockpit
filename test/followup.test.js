@@ -117,3 +117,12 @@ test('Mock: zwei Versionen = eine Zeile, Verloren lehnt alle Versionen ab', asyn
   const d2 = await fu.followUpList(TOKEN, {});
   assert.ok(!d2.items.some((i) => i.id === x.id));
 });
+
+test('Link ins Angebot: neue weclapp-Oberfläche /app/quotation/<id>', async () => {
+  const { config } = await import('../server/config.js');
+  const old = config.weclappWebUrl;
+  config.weclappWebUrl = 'https://sit01.weclapp.com/webapp';
+  try {
+    assert.equal(fu.quotationUrl({ id: '384944', quotationNumber: '1361' }), 'https://sit01.weclapp.com/app/quotation/384944');
+  } finally { config.weclappWebUrl = old; }
+});
