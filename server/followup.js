@@ -277,7 +277,9 @@ async function setStatus(token, id, status, { rejectionReason } = {}) {
   const path = `/quotation/id/${encodeURIComponent(id)}`;
   const direct = async (st) => {
     const cur = unwrap(await request(token, 'GET', path));
-    await request(token, 'PUT', path, { body: { ...cur, status: st, ...(rejectionReason && st !== 'ACCEPTED' ? { rejectionReason } : {}) } });
+    const res = unwrap(await request(token, 'PUT', path, { body: { ...cur, status: st, ...(rejectionReason && st !== 'ACCEPTED' ? { rejectionReason } : {}) } }));
+    // weclapp ignoriert schreibgeschützte Felder manchmal stillschweigend -> Ergebnis prüfen
+    if (res?.status && res.status !== st) { const e = new Error(`Status bleibt ${res.status}`); e.status = 400; throw e; }
     return st;
   };
   try {
@@ -286,8 +288,18 @@ async function setStatus(token, id, status, { rejectionReason } = {}) {
     if (e.status !== 400) throw e;
     if (isLegacyError(e)) {
       if (status === 'ACCEPTED') {
-        await request(token, 'POST', `${path}/accept`, { body: { quotationType: 'NONE' } });
-        return { status, legacy: true };
+        // zuerst Status direkt setzen (legt keinen Folgebeleg an); accept mit NONE geht nur,
+        // wenn das Angebot selbst keinen Folgebeleg-Typ hat ("overwrite quotationType with NONE not possible")
+        try { return { status: await direct(status), legacy: true }; } catch (e2) {
+          try {
+            await request(token, 'POST', `${path}/accept`, { body: { quotationType: 'NONE' } });
+            return { status, legacy: true };
+          } catch (e3) {
+            const err = new Error(`weclapp lässt den Status dieses älteren Angebots nicht ändern (${e2.message} / ${e3.message}). Bitte in weclapp direkt auf „angenommen“ setzen.`);
+            err.status = e3.status || 400;
+            throw err;
+          }
+        }
       }
       try { return { status: await direct(status), legacy: true }; } catch (e2) {
         if (status !== 'REJECTED' || e2.status !== 400) throw e2;

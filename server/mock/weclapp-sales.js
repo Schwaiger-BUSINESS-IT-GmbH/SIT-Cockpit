@@ -77,6 +77,7 @@ export function registerSales(r, { applyFilters, parties, tickets, timeRecords, 
   salesOrders.push({ id: '4900', orderNumber: '31290', customerId: '503', orderDate: ago(10), netAmount: (Number(q503.netAmount) * 1.03).toFixed(2), status: 'ORDER_CONFIRMATION_PRINTED', invoiced: false, quotationId: null });
   const q509 = qOf('509');
   q509.legacy = true; // altes Angebot: updateStatus geht nicht
+  q509.quotationType = 'SALES_ORDER'; // wie in weclapp: accept mit NONE geht dann nicht
   salesInvoices.push({ id: '5900', invoiceNumber: '2026312', customerId: '509', invoiceDate: ago(20), dueDate: ago(6), netAmount: q509.netAmount, grossAmount: (Number(q509.netAmount) * 1.2).toFixed(2), paid: true, paymentStatus: 'PAID', status: 'OPEN_ITEM_CREATED' });
 
   // ---------- Finanzdaten (Demo) ----------
@@ -279,6 +280,8 @@ export function registerSales(r, { applyFilters, parties, tickets, timeRecords, 
   r.post('/quotation/id/:id/accept', (req, res) => {
     const q = quotations.find((x) => x.id === req.params.id);
     if (!q) return res.status(404).json({ title: 'Not Found' });
+    // wie weclapp: Typ des Folgebelegs am Angebot lässt sich nicht mit NONE überschreiben
+    if (req.body?.quotationType === 'NONE' && q.quotationType && q.quotationType !== 'NONE') return res.status(400).json({ title: 'Validation failed: quotation - overwrite quotationType with NONE not possible' });
     q.status = 'ACCEPTED';
     q.lastModifiedDate = Date.now();
     if (req.body?.quotationType === 'SALES_ORDER') {
