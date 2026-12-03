@@ -22,7 +22,8 @@ Live: https://cockpit.schwaiger-it.at · Stand: 03.12.2026
 
 | Datum | Änderung |
 |---|---|
-| 04.12.2026 | Angebote: „vermutlich schon beauftragt“ (freier Auftrag oder Rechnung beim selben Kunden, Betrag ± 15 %), Gewonnen ohne neuen Auftrag, zählt nicht als Abschluss des Monats; Gewonnen/Verloren funktioniert jetzt auch bei alten weclapp-Angeboten (Fehler „non legacy quotations“) |
+| 04.12.2026 | Automatische Erkennung „vermutlich schon beauftragt“ wieder entfernt (brachte in der Praxis nichts). Geblieben: Häkchen im Gewonnen-Dialog „schon über anderen Auftrag/Rechnung beauftragt“ – zählt dann nicht als Abschluss des Monats |
+| 04.12.2026 | Gewonnen/Verloren funktioniert jetzt auch bei alten weclapp-Angeboten (Fehler „non legacy quotations“ bzw. „overwrite quotationType with NONE“): Status wird direkt am Angebot gesetzt, kein neuer Auftrag |
 | 04.12.2026 | Link „In weclapp öffnen“ auf die neue weclapp-Oberfläche umgestellt (`/app/quotation/<id>`) |
 | 03.12.2026 | Angebote: mehrere Versionen eines Angebots als eine Zeile, Button „In weclapp öffnen“, Angebote und Angebotsboard als Unterpunkte von Vertrieb |
 | 03.12.2026 | Neue Seite **Angebote**: Wiedervorlage aller offenen weclapp-Angebote, Notizen, Chance, gewonnen/verloren schreibt nach weclapp |
@@ -39,8 +40,7 @@ Live: https://cockpit.schwaiger-it.at · Stand: 03.12.2026
 
 ### Bei euch zu erledigen
 - [ ] **Angebote mit echten Daten prüfen**: Liste ansehen, beim ersten „Verloren“ in weclapp kontrollieren, ob das Angebot auf „abgelehnt“ steht.
-- [ ] **Offene Altangebote abarbeiten**: Vertrieb › Angebote › „Schon beauftragt?“ durchgehen und passende als gewonnen markieren.
-- [ ] **Links zu Auftrag/Rechnung** im Hinweis „vermutlich schon beauftragt“ prüfen (Format `…/app/salesOrder/<id>` bzw. `…/app/salesInvoice/<id>` angenommen, nicht bestätigt).
+- [ ] **Offene Altangebote abarbeiten**: schon beauftragte als gewonnen markieren (Häkchen „schon über anderen Auftrag/Rechnung beauftragt“) und in weclapp kontrollieren, ob sie auf „angenommen“ stehen.
 - [ ] **Versionen prüfen**: Werden mehrere Versionen eines Angebots als eine Zeile gezeigt?
 - [ ] **Im Echtbetrieb noch nicht angesehen**: Meldungen pausieren, Security-Tickets an echte weclapp-Kunden, SIT-Time-Einbettung mit Microsoft-Anmeldung.
 - [ ] **Einkaufspreise an den weclapp-Artikeln pflegen**, sonst ist die Rentabilität der Wartungsverträge unvollständig.

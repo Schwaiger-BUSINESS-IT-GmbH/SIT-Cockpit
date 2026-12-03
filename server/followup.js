@@ -98,60 +98,7 @@ function recordOf(store, g) {
   return old || null;
 }
 
-// ---------------------------------------------------------------- schon beauftragt?
-/** Toleranz beim Betragsvergleich Angebot <-> Auftrag/Rechnung (netto) */
-export const MATCH_TOLERANCE = 0.15;
-const docUrl = (kind, id) => { const o = webOrigin(); return o && id ? `${o}/app/${kind}/${encodeURIComponent(id)}` : null; };
-
-/**
- * Freie Aufträge und Rechnungen desselben Kunden nach dem Angebotsdatum mit ähnlichem Betrag
- * (± 15 %) -> "vermutlich schon beauftragt". Jeder Beleg passt höchstens zu einem Angebot
- * (bester Treffer zuerst). Aufträge, die aus einem Angebot entstanden sind, zählen nicht.
- * rein + testbar: groups wie aus groupVersions, docs = [{ kind, id, number, customerId, date, net, quotationId }]
- */
-export function matchOrders(groups, docs) {
-  const cands = [];
-  for (const g of groups) {
-    const cust = String(g.versions[0].customerId || '');
-    const from = Math.min(...g.versions.map((v) => n(v.quotationDate) || Infinity));
-    for (const d of docs) {
-      if (String(d.customerId) !== cust || d.quotationId || !(d.net > 0) || (Number.isFinite(from) && d.date < from - D)) continue;
-      // Abweichung zur am besten passenden Version
-      const diff = Math.min(...g.versions.map((v) => (n(v.netAmount) > 0 ? Math.abs(d.net - n(v.netAmount)) / n(v.netAmount) : Infinity)));
-      if (diff <= MATCH_TOLERANCE) cands.push({ g: g.id, d, diff });
-    }
-  }
-  cands.sort((a, b) => a.diff - b.diff || b.d.date - a.d.date);
-  const out = {};
-  const used = new Set();
-  for (const c of cands) {
-    const key = `${c.d.kind}:${c.d.id}`;
-    if (out[c.g] || used.has(key)) continue;
-    used.add(key);
-    out[c.g] = { kind: c.d.kind, id: c.d.id, number: c.d.number, date: c.d.date, net: c.d.net, diffPct: Math.round(c.diff * 1000) / 10, url: docUrl(c.d.kind, c.d.id) };
-  }
-  return out;
-}
-
-async function existingOrders(token, groups) {
-  const customers = [...new Set(groups.map((g) => String(g.versions[0].customerId || '')).filter(Boolean))];
-  if (!customers.length) return [];
-  const from = Math.min(...groups.flatMap((g) => g.versions.map((v) => n(v.quotationDate) || Infinity)));
-  const since = Number.isFinite(from) ? from - D : Date.now() - 365 * D;
-  const docs = [];
-  for (let i = 0; i < customers.length; i += 80) {
-    const ids = JSON.stringify(customers.slice(i, i + 80));
-    const [orders, invoices] = await Promise.all([
-      get(token, '/salesOrder', { 'customerId-in': ids, 'orderDate-ge': since, properties: 'id,orderNumber,customerId,orderDate,netAmount,status,quotationId', pageSize: 1000 }).catch(() => []),
-      get(token, '/salesInvoice', { 'customerId-in': ids, 'invoiceDate-ge': since, properties: 'id,invoiceNumber,customerId,invoiceDate,netAmount,status,salesOrderId', pageSize: 1000 }).catch(() => []),
-    ]);
-    for (const o of orders) if (o.status !== 'CANCELLED') docs.push({ kind: 'salesOrder', id: String(o.id), number: o.orderNumber || '', customerId: String(o.customerId), date: n(o.orderDate), net: n(o.netAmount), quotationId: o.quotationId || null });
-    // Rechnungen, die zu einem Auftrag gehören, sind über den Auftrag schon abgedeckt
-    for (const x of invoices) if (x.status !== 'CANCELLED' && !x.salesOrderId) docs.push({ kind: 'salesInvoice', id: String(x.id), number: x.invoiceNumber || '', customerId: String(x.customerId), date: n(x.invoiceDate), net: n(x.netAmount), quotationId: null });
-  }
-  return docs;
-}
-
+// ---------------------------------------------------------------- nachträglich angenommen
 /** IDs der Angebote, die nachträglich als gewonnen markiert wurden, weil der Kunde schon über
  *  einen freien Auftrag / eine Rechnung beauftragt hatte (für "Angenommen diesen Monat") */
 export function acceptedViaExistingOrder() {
@@ -191,7 +138,6 @@ export async function followUpList(token, { userId, now = Date.now() } = {}) {
   }
   if (dirty) write(store);
 
-  const ordered = matchOrders(groups, await existingOrders(token, groups).catch(() => []));
   const items = groups.map((g) => {
     const q = g.versions[0];
     const rec = store[g.id] || {};
@@ -212,7 +158,6 @@ export async function followUpList(token, { userId, now = Date.now() } = {}) {
       ageDays: base.firstDate ? Math.max(0, Math.floor((now - base.firstDate) / D)) : null,
       expired: !!(base.validTo && base.validTo < now),
       due, dueAuto: !('due' in rec), dueState: dueState(due, today),
-      ordered: ordered[g.id] || null,
       step: rec.step || '', chance: rec.chance || 'open',
       notes: (rec.notes || []).slice(-50).reverse(),
       updatedAt: rec.updatedAt || null, updatedBy: rec.updatedBy || '',
@@ -233,7 +178,6 @@ export async function followUpList(token, { userId, now = Date.now() } = {}) {
       due: due.length, dueMine: due.filter(mine).length, dueNet: due.reduce((s, x) => s + x.net, 0),
       hot: items.filter((x) => x.chance === 'hot').length, hotNet: items.filter((x) => x.chance === 'hot').reduce((s, x) => s + x.net, 0),
       noStep: items.filter((x) => !x.step && !x.notes.length).length,
-      ordered: items.filter((x) => x.ordered).length, orderedNet: items.filter((x) => x.ordered).reduce((s, x) => s + x.net, 0),
     },
   };
 }

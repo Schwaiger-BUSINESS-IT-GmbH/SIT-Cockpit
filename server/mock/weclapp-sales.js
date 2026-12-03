@@ -70,15 +70,13 @@ export function registerSales(r, { applyFilters, parties, tickets, timeRecords, 
     grossAmount: gross.toFixed(2), netAmount: (gross / 1.2).toFixed(2), paid: false, paymentStatus: 'OPEN', status: 'OPEN_ITEM_CREATED',
   }));
 
-  // Angebote, die der Kunde ohne Umwandlung beauftragt hat (freier Auftrag bzw. direkte Rechnung)
+  // ältere "Legacy"-Angebote: updateStatus geht nicht
   const qOf = (partyId) => quotations.find((q) => q.customerId === partyId && ['OPEN', 'ENTRY_COMPLETED', 'INQUIRED'].includes(q.status));
   const q503 = qOf('503');
   q503.legacy = true;
-  salesOrders.push({ id: '4900', orderNumber: '31290', customerId: '503', orderDate: ago(10), netAmount: (Number(q503.netAmount) * 1.03).toFixed(2), status: 'ORDER_CONFIRMATION_PRINTED', invoiced: false, quotationId: null });
   const q509 = qOf('509');
   q509.legacy = true; // altes Angebot: updateStatus geht nicht
   q509.quotationType = 'SALES_ORDER'; // wie in weclapp: accept mit NONE geht dann nicht
-  salesInvoices.push({ id: '5900', invoiceNumber: '2026312', customerId: '509', invoiceDate: ago(20), dueDate: ago(6), netAmount: q509.netAmount, grossAmount: (Number(q509.netAmount) * 1.2).toFixed(2), paid: true, paymentStatus: 'PAID', status: 'OPEN_ITEM_CREATED' });
 
   // ---------- Finanzdaten (Demo) ----------
   let seed = 7;
