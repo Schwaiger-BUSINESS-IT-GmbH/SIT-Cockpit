@@ -62,6 +62,7 @@ async function showApp() {
   if (!location.hash) location.hash = '#/start';
   route();
   refreshNavBadge();
+  api('/followups').then((d) => setFollowBadge(d.totals)).catch(() => {});
 }
 $('#login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -99,7 +100,7 @@ function route() {
   content.classList.toggle('flush', page === 'zeiten');
   content.classList.remove('board-host');
   if (page !== 'angebot') leaveBoard();
-  const pages = { start: renderStart, kunden: id ? () => renderCustomer(id) : renderCustomers, zuordnung: renderCustomerMap, vertrieb: renderDashboard, dashboard: renderDashboard, finanzen: id === 'vertraege' ? renderContracts : renderFinance, security: renderSecurity, backups: renderBackups, angebot: renderOffer, zeiten: renderTime };
+  const pages = { start: renderStart, kunden: id ? () => renderCustomer(id) : renderCustomers, zuordnung: renderCustomerMap, vertrieb: renderDashboard, dashboard: renderDashboard, finanzen: id === 'vertraege' ? renderContracts : renderFinance, security: renderSecurity, backups: renderBackups, angebote: renderFollowUps, angebot: renderOffer, zeiten: renderTime };
   (pages[page] || renderStart)();
   window.scrollTo(0, 0);
 }
@@ -145,13 +146,13 @@ async function renderStart() {
     </div>`;
   // Alles parallel laden; jeder Bereich zeichnet sich, sobald seine Daten da sind
   const fin = state.me?.roles?.finance;
-  const [ov, dash, hist, drafts, timers, cmap, finR, secR, bkR] = await Promise.allSettled([
+  const [ov, dash, hist, drafts, timers, cmap, finR, secR, bkR, fuR] = await Promise.allSettled([
     api('/atera/overview'), api('/dashboard'), api('/offer/history'), api('/offer/drafts'), timeFetch('/timers'), api('/customer-map'),
-    fin ? api('/finance') : Promise.resolve(null), api('/security/summary'), api('/backups'),
+    fin ? api('/finance') : Promise.resolve(null), api('/security/summary'), api('/backups'), api('/followups'),
   ]);
   if (stale(seq)) return;
   const val = (r) => (r.status === 'fulfilled' ? r.value : null);
-  const o = val(ov), d = val(dash), hi = val(hist)?.offers || [], dr = val(drafts)?.drafts || [], ti = val(timers), cm = val(cmap), f = val(finR), sec = val(secR), bk = val(bkR);
+  const o = val(ov), d = val(dash), hi = val(hist)?.offers || [], dr = val(drafts)?.drafts || [], ti = val(timers), cm = val(cmap), f = val(finR), sec = val(secR), bk = val(bkR), fu = val(fuR);
 
   // --- Bereichskarten
   const card = (k, href, title, big, bigLabel, lines, cls = '') => `<a class="area-card ${cls}" href="${href}" data-area="${k}">
@@ -171,7 +172,7 @@ async function renderStart() {
       sec.exploited ? 'crit' : sec.critical ? 'warn' : 'ok')
       : card('security', '#/security', 'Security', '–', 'Meldungen werden geladen', ['Hersteller-Feeds werden im Hintergrund abgerufen']),
     d ? card('vertrieb', '#/vertrieb', 'Vertrieb', d.quotations?.error ? '–' : eur0(d.quotations.net), d.quotations?.error ? 'Angebote: keine Berechtigung' : `in ${plural(d.quotations.count, 'offenem Angebot', 'offenen Angeboten')}`,
-      [!d.quotations?.error && d.quotations.followUpCount ? `${d.quotations.followUpCount} zum Nachfassen` : null, d.accepted?.error ? null : `${eur0(d.accepted.net)} diesen Monat angenommen`, d.contracts?.error ? null : `${eur0(d.contracts.monthly)} Managed Services / Monat`])
+      [fu?.totals.due ? `${plural(fu.totals.due, 'Angebot', 'Angebote')} heute nachfassen` : !d.quotations?.error && d.quotations.followUpCount ? `${d.quotations.followUpCount} zum Nachfassen` : null, d.accepted?.error ? null : `${eur0(d.accepted.net)} diesen Monat angenommen`, d.contracts?.error ? null : `${eur0(d.contracts.monthly)} Managed Services / Monat`])
       : card('vertrieb', '#/vertrieb', 'Vertrieb', '–', 'weclapp nicht erreichbar', []),
     ...(fin ? [f ? card('finanzen', '#/finanzen', 'Finanzen', f.bank?.error ? '–' : eur0(f.bank.balance), f.bank?.error ? 'Kontostand nicht verfügbar' : 'Kontostand gesamt',
       [f.receivables?.error ? null : `${eur0(f.receivables.overdue)} Forderungen überfällig`, f.payables?.error ? null : `${eur0(f.payables.due7)} Eingangsrechnungen in 7 Tagen fällig`, f.revenue?.error ? null : `${eur0(f.revenue.ytd)} Umsatz seit Jahresbeginn`])
@@ -200,7 +201,13 @@ async function renderStart() {
   if (nbb && bk) { nbb.hidden = !bkFailed.length; nbb.textContent = bkFailed.length || ''; }
   for (const x of hi.filter((x) => !x.weclapp?.quotationNumber).slice(0, 3)) items.push({ sev: 'neutral', tag: 'Auftrag', text: `${x.customer.company || x.customer.name}: unterschrieben, aber noch nicht in weclapp`, href: '#/vertrieb' });
   if (f && !f.receivables?.error) for (const i of f.receivables.list.slice(0, 3)) items.push({ sev: 'neutral', tag: 'Rechnung', text: `${i.number} ${i.customer}: ${eur(i.amount)} seit ${i.days} Tagen fällig`, href: '#/finanzen' });
-  if (d && !d.quotations?.error) for (const q of d.quotations.list.filter((q) => q.ageDays >= d.followUpDays).slice(0, 3)) items.push({ sev: 'neutral', tag: 'Angebot', text: `${q.number} ${q.customer}: ${eur(q.net)}, ${q.ageDays} Tage offen`, href: '#/vertrieb' });
+  if (fu) {
+    setFollowBadge(fu.totals);
+    const me = String(state.me?.user?.id || '');
+    const dueFu = fu.items.filter((x) => (x.dueState === 'overdue' || x.dueState === 'today') && (!x.responsibleId || x.responsibleId === me));
+    for (const q of dueFu.slice(0, 4)) items.push({ sev: q.dueState === 'overdue' ? 'warning' : 'neutral', tag: 'Angebot', text: `${q.customer}: ${q.step || `Angebot ${q.number} nachfassen`} (${eur0(q.net)}${q.dueState === 'overdue' ? `, fällig seit ${fuDay(q.due)}` : ''})`, href: '#/angebote' });
+    if (dueFu.length > 4) items.push({ sev: 'neutral', tag: 'Angebot', text: `+ ${plural(dueFu.length - 4, 'weiteres Angebot', 'weitere Angebote')} heute nachfassen`, href: '#/angebote' });
+  } else if (d && !d.quotations?.error) for (const q of d.quotations.list.filter((q) => q.ageDays >= d.followUpDays).slice(0, 3)) items.push({ sev: 'neutral', tag: 'Angebot', text: `${q.number} ${q.customer}: ${eur(q.net)}, ${q.ageDays} Tage offen`, href: '#/angebote' });
   for (const c of warn.slice(0, Math.max(0, 8 - items.length))) items.push({ sev: 'warning', tag: 'Kunde', text: `${c.name}: ${c.headline || 'Warnung'}`, href: `#/kunden/${encodeURIComponent(c.id)}` });
   $('#att-count').textContent = items.length ? plural(items.length, 'Punkt', 'Punkte') : '';
   $('#attention').innerHTML = items.length
@@ -214,7 +221,8 @@ async function renderStart() {
     ['#/kunden', 'Kundenübersicht', 'Server und Firewalls aller Kunden'],
     ['#/security', 'Security', 'Sicherheitsmeldungen von Fortinet, Microsoft, Synology & Co.'],
     ['#/zeiten', 'Zeit erfassen', 'Timer auf ein weclapp-Ticket starten'],
-    ['#/vertrieb', 'Vertrieb', 'Angebote, Pipeline, Auftragseingang'],
+    ['#/angebote', 'Angebote nachfassen', 'Wiedervorlage, nächster Schritt, gewonnen/verloren'],
+    ['#/vertrieb', 'Vertrieb', 'Pipeline, Auftragseingang, Kennzahlen'],
     ...(fin ? [['#/finanzen', 'Finanzen', 'Liquidität, Forderungen, Umsatz – nur Geschäftsführung/Buchhaltung']] : []),
     ['#/zuordnung', 'Kundenzuordnung', openMap ? `${plural(openMap, 'Kunde', 'Kunden')} noch ohne weclapp-Verknüpfung` : 'Atera-Kunden mit weclapp verknüpfen'],
   ];
@@ -378,7 +386,7 @@ async function renderCustomer(id) {
     </div>
     ${d.party ? `<div class="grid-2" style="margin-top:18px">
       <div class="card"><div class="card-head"><h2>Offene Tickets</h2></div>${w.tickets?.error ? `<p class="empty">${esc(w.tickets.error)}</p>` : w.tickets?.items?.length ? `<table><tbody>${w.tickets.items.map((t) => `<tr><td class="muted" style="white-space:nowrap">${esc(t.number)}</td><td class="wrap">${esc(t.subject)}</td><td class="num muted small">${date(t.modified)}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">Keine offenen Tickets.</p>'}</div>
-      <div class="card"><div class="card-head"><h2>Offene Angebote</h2></div>${w.quotations?.error ? `<p class="empty">${esc(w.quotations.error)}</p>` : w.quotations?.items?.length ? `<table><tbody>${w.quotations.items.map((q) => `<tr><td class="muted">${esc(q.number)}</td><td>${date(q.date)}</td><td class="num">${eur(q.net)}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">Keine offenen Angebote.</p>'}</div>
+      <div class="card"><div class="card-head"><h2>Offene Angebote</h2></div>${w.quotations?.error ? `<p class="empty">${esc(w.quotations.error)}</p>` : w.quotations?.items?.length ? `<table><tbody>${w.quotations.items.map((q) => `<tr><td class="muted">${esc(q.number)}</td><td>${date(q.date)}${q.followUp ? `<div class="small">${q.followUp.step ? `→ ${esc(q.followUp.step)}` : q.followUp.lastNote ? `<span class="muted">${esc(q.followUp.lastNote.text)}</span>` : ''}</div>` : ''}</td><td>${q.followUp ? fuDueChip(q.followUp) : ''}</td><td class="num">${eur(q.net)}</td></tr>`).join('')}</tbody></table><p style="margin:8px 0 0"><a class="small" href="#/angebote">Zur Wiedervorlage →</a></p>` : '<p class="empty">Keine offenen Angebote.</p>'}</div>
     </div>` : ''}
   `;
   $$('[data-ticket]').forEach((b) => (b.onclick = () => {
@@ -693,7 +701,7 @@ async function renderDashboard() {
     </div>
     <div class="grid-2" style="margin-top:18px">
       <div class="card">
-        <div class="card-head"><h2>Angebote nachfassen</h2><span class="muted small">älteste zuerst</span></div>
+        <div class="card-head"><h2>Angebote nachfassen</h2><a class="small" href="#/angebote">Wiedervorlage öffnen →</a></div>
         ${err(q) ? `<p class="empty">${esc(q.error)}</p>` : q.list.length ? `<div class="table-wrap"><table><thead><tr><th>Nr.</th><th>Kunde</th><th>Alter</th><th class="num">Netto</th></tr></thead><tbody>${q.list.map((x) => `<tr><td class="muted">${esc(x.number)}</td><td class="wrap">${esc(x.customer)}</td><td>${x.ageDays >= d.followUpDays ? chip('neutral', `${x.ageDays} Tage`) : `<span class="muted">${x.ageDays} Tage</span>`}</td><td class="num">${eur(x.net)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Keine offenen Angebote.</p>'}
       </div>
       <div class="card">
@@ -888,6 +896,171 @@ async function renderContracts() {
   };
   form.onchange = save;
   form.onsubmit = (e) => { e.preventDefault(); save(); };
+}
+
+// =====================================================================
+// Angebote – Wiedervorlage offener weclapp-Angebote (statt weclapp-CRM)
+// =====================================================================
+const FU_DUE = { overdue: ['critical', 'überfällig'], today: ['warning', 'heute'], soon: ['neutral', ''], later: ['neutral', ''], none: ['neutral', 'keine Wiedervorlage'] };
+const FU_CHANCE = { hot: 'Heiß', open: 'Offen', unlikely: 'Unwahrscheinlich' };
+const fuState = { view: 'due', mine: false, q: '', open: null };
+const fuDay = (k) => (k ? new Date(`${k}T12:00:00Z`).toLocaleDateString('de-AT', { weekday: 'short', day: '2-digit', month: '2-digit' }) : '–');
+const fuAdd = (k, n) => new Date(Date.parse(`${k}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+function fuDueChip(x) {
+  const [cls, label] = FU_DUE[x.dueState];
+  if (x.dueState === 'none') return `<span class="muted small">${label}</span>`;
+  return `<span class="fu-due ${x.dueState}">${chip(cls, label || fuDay(x.due))}${label ? `<span class="muted small"> ${fuDay(x.due)}</span>` : ''}</span>`;
+}
+function setFollowBadge(t) {
+  const nb = $('#nav-followups');
+  if (!nb || !t) return;
+  nb.hidden = !t.dueMine;
+  nb.textContent = t.dueMine || '';
+  nb.title = `${plural(t.dueMine, 'Angebot', 'Angebote')} heute nachfassen`;
+}
+
+async function renderFollowUps({ keepScroll = false } = {}) {
+  const seq = navSeq;
+  const y = window.scrollY;
+  if (!keepScroll) content.innerHTML = '<p class="loading">Lade offene Angebote aus weclapp …</p>';
+  let d;
+  try { d = await api('/followups'); } catch (e) {
+    if (stale(seq)) return;
+    content.innerHTML = `<div class="banner crit"><div><b>Angebote nicht verfügbar</b>${esc(e.message)}</div></div>`;
+    return;
+  }
+  if (stale(seq)) return;
+  const t = d.totals;
+  setFollowBadge(t);
+  const me = String(state.me?.user?.id || '');
+  content.innerHTML = `
+    <div class="page-head">
+      <div><div class="eyebrow">weclapp · offene Angebote nachverfolgen</div><h1>Angebote</h1></div>
+      <div class="page-actions"><span class="stamp">Stand: ${dateTime(d.generatedAt)}</span><button class="btn ghost" type="button" id="fu-reload">Neu laden</button><a class="btn primary" href="#/angebot">Neues Angebot</a></div>
+    </div>
+    <section class="kpis">
+      <div class="kpi ${t.due ? 'crit' : ''}"><div class="label">Heute nachfassen</div><div class="value">${t.due}</div><div class="sub">${t.due ? `${eur0(t.dueNet)} netto · überfällig oder heute` : 'nichts fällig'}</div></div>
+      <div class="kpi"><div class="label">Offene Angebote</div><div class="value">${eur0(t.net)}</div><div class="sub">${plural(t.count, 'Angebot', 'Angebote')}</div></div>
+      <div class="kpi"><div class="label">Heiß</div><div class="value">${eur0(t.hotNet)}</div><div class="sub">${plural(t.hot, 'Angebot', 'Angebote')} mit guter Chance</div></div>
+      <div class="kpi ${t.noStep ? 'warn' : ''}"><div class="label">Noch unbearbeitet</div><div class="value">${t.noStep}</div><div class="sub">ohne nächsten Schritt oder Notiz</div></div>
+    </section>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Ansicht">
+        ${[['due', `Fällig (${t.due})`], ['all', `Alle (${t.count})`], ['hot', `Heiß (${t.hot})`]].map(([k, l]) => `<button type="button" data-view="${k}" aria-pressed="${fuState.view === k}">${l}</button>`).join('')}
+      </div>
+      <input id="fu-search" class="search" type="search" placeholder="Kunde, Nummer oder Betreff …" value="${esc(fuState.q)}" aria-label="Angebote suchen">
+      <label class="check"><input type="checkbox" id="fu-mine"${fuState.mine ? ' checked' : ''}> nur meine</label>
+    </div>
+    <div id="fu-list"></div>
+    ${d.closed.length ? `<details class="card fu-closed" style="margin-top:18px"><summary><h2 style="display:inline">Zuletzt abgeschlossen</h2> <span class="muted small">${d.closed.length}</span></summary>
+      <div class="table-wrap"><table><tbody>${d.closed.map((c) => `<tr><td>${c.outcome === 'won' ? chip('ok', 'Gewonnen') : chip('critical', 'Verloren')}</td><td class="muted">${esc(c.number)}</td><td class="wrap">${esc(c.customer)}${c.reason ? `<div class="muted small">${esc(c.reason)}</div>` : ''}</td><td class="num">${eur(c.net)}</td><td class="muted small">${date(c.at)} · ${esc(c.by)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
+    <p class="muted small" style="margin-top:12px">Neue Angebote bekommen automatisch eine Wiedervorlage ${d.firstFollowUpDays} Tage nach dem Angebotsdatum. Wiedervorlage, Schritt, Chance und Notizen speichert das Cockpit; „Gewonnen“ und „Verloren“ setzen den Status in weclapp.</p>`;
+
+  const row = (x) => {
+    const open = fuState.open === x.id;
+    const last = x.notes[0];
+    return `<article class="fu-item ${x.dueState}${open ? ' open' : ''}" data-id="${esc(x.id)}">
+      <button class="fu-head" type="button" aria-expanded="${open}">
+        <span class="fu-when">${fuDueChip(x)}</span>
+        <span class="fu-main"><b>${esc(x.customer || 'Unbekannter Kunde')}</b>${x.chance !== 'open' ? ` <span class="fu-chance ${x.chance}">${FU_CHANCE[x.chance]}</span>` : ''}
+          <span class="muted small">Angebot ${esc(x.number)}${x.subject ? ` · ${esc(x.subject)}` : ''} · ${date(x.date)}${x.ageDays != null ? ` (${x.ageDays} Tage)` : ''}${x.expired ? ' · <span class="fu-exp">Gültigkeit abgelaufen</span>' : ''}</span>
+          <span class="fu-step">${x.step ? `→ ${esc(x.step)}` : last ? `<span class="muted">${esc(last.text)}</span>` : '<span class="muted">Noch kein nächster Schritt</span>'}</span></span>
+        <span class="fu-net">${eur0(x.net)}<span class="muted small">${esc(x.responsible || 'ohne Zuständigen')}</span></span>
+      </button>
+      ${open ? `<div class="fu-body">
+        <div class="fu-grid">
+          <div class="field"><label>Wiedervorlage</label>
+            <div class="fu-quick">${[['+3 Tage', 3], ['+1 Woche', 7], ['+2 Wochen', 14], ['+1 Monat', 30]].map(([l, n]) => `<button class="btn small" type="button" data-due="${fuAdd(d.today, n)}">${l}</button>`).join('')}</div>
+            <div class="fu-inline"><input type="date" id="fu-due" value="${esc(x.due || '')}" aria-label="Datum der Wiedervorlage"><button class="btn small ghost" type="button" data-due="">keine</button></div>
+          </div>
+          <div class="field"><label>Chance</label>
+            <div class="seg" role="group" aria-label="Chance">${Object.entries(FU_CHANCE).map(([k, l]) => `<button type="button" data-chance="${k}" aria-pressed="${x.chance === k}">${l}</button>`).join('')}</div>
+          </div>
+        </div>
+        <div class="field"><label for="fu-step">Nächster Schritt</label><div class="fu-inline"><input id="fu-step" maxlength="200" value="${esc(x.step)}" placeholder="z. B. Do anrufen, Budget klären"><button class="btn small" type="button" id="fu-step-save">Speichern</button></div></div>
+        <div class="field"><label for="fu-note">Notiz</label><textarea id="fu-note" rows="2" maxlength="1000" placeholder="Was wurde besprochen? z. B. „Mit Hr. Huber telefoniert, entscheidet nach der Budgetrunde“"></textarea>
+          <div class="fu-inline" style="margin-top:6px"><button class="btn small primary" type="button" id="fu-note-save">Notiz speichern</button><button class="btn small" type="button" id="fu-note-week">Notiz + in 1 Woche wieder</button></div></div>
+        ${x.notes.length ? `<ul class="fu-notes">${x.notes.map((nn) => `<li><span class="muted small">${dateTime(nn.at)} · ${esc(nn.by)}</span><div>${esc(nn.text)}</div></li>`).join('')}</ul>` : ''}
+        <div class="fu-close">
+          <span class="muted small">Gültig bis ${date(x.validTo)} · Status weclapp: ${esc(x.status)}${x.updatedAt ? ` · zuletzt bearbeitet ${dateTime(x.updatedAt)} von ${esc(x.updatedBy)}` : ''}</span>
+          <span class="fu-close-btns"><button class="btn small fu-won" type="button" id="fu-won">Gewonnen</button><button class="btn small fu-lost" type="button" id="fu-lost">Verloren …</button></span>
+        </div>
+      </div>` : ''}
+    </article>`;
+  };
+
+  const draw = () => {
+    const q = fuState.q.trim().toLowerCase();
+    let rows = d.items;
+    if (fuState.view === 'due') rows = rows.filter((x) => x.dueState === 'overdue' || x.dueState === 'today' || x.dueState === 'none');
+    if (fuState.view === 'hot') rows = rows.filter((x) => x.chance === 'hot');
+    if (fuState.mine) rows = rows.filter((x) => !x.responsibleId || x.responsibleId === me);
+    if (q) rows = rows.filter((x) => `${x.customer} ${x.number} ${x.subject} ${x.step}`.toLowerCase().includes(q));
+    const empty = fuState.view === 'due' ? '<div class="banner ok" style="margin:0"><div><b>Heute nichts nachzufassen</b>Alle offenen Angebote haben eine Wiedervorlage in der Zukunft. Unter „Alle“ siehst du die komplette Liste.</div></div>' : '<p class="empty">Keine Angebote gefunden.</p>';
+    $('#fu-list').innerHTML = rows.length ? rows.map(row).join('') : empty;
+    $$('#fu-list .fu-head').forEach((b) => (b.onclick = () => { const id = b.closest('.fu-item').dataset.id; fuState.open = fuState.open === id ? null : id; draw(); }));
+    const el = $('#fu-list .fu-item.open');
+    if (el) wire(el, d.items.find((x) => x.id === el.dataset.id));
+  };
+
+  const save = async (x, body, msg) => {
+    try { await api(`/followups/${encodeURIComponent(x.id)}`, { method: 'PUT', body }); toast(msg); renderFollowUps({ keepScroll: true }); } catch (e) { toast(e.message, true); }
+  };
+  const wire = (el, x) => {
+    $$('[data-due]', el).forEach((b) => (b.onclick = () => save(x, { due: b.dataset.due || null }, b.dataset.due ? `Wiedervorlage ${fuDay(b.dataset.due)}` : 'Wiedervorlage entfernt')));
+    $('#fu-due', el).onchange = (e) => e.target.value && save(x, { due: e.target.value }, `Wiedervorlage ${fuDay(e.target.value)}`);
+    $$('[data-chance]', el).forEach((b) => (b.onclick = () => save(x, { chance: b.dataset.chance }, `Chance: ${FU_CHANCE[b.dataset.chance]}`)));
+    $('#fu-step-save', el).onclick = () => save(x, { step: $('#fu-step', el).value }, 'Nächster Schritt gespeichert');
+    $('#fu-step', el).onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#fu-step-save', el).click(); } };
+    const note = (extra) => {
+      const text = $('#fu-note', el).value.trim();
+      if (!text) { toast('Bitte zuerst eine Notiz schreiben', true); $('#fu-note', el).focus(); return; }
+      save(x, { note: text, ...extra }, extra?.due ? `Notiz gespeichert, wieder am ${fuDay(extra.due)}` : 'Notiz gespeichert');
+    };
+    $('#fu-note-save', el).onclick = () => note();
+    $('#fu-note-week', el).onclick = () => note({ due: fuAdd(d.today, 7) });
+    $('#fu-won', el).onclick = () => openCloseDialog(x, 'won', d.lostReasons);
+    $('#fu-lost', el).onclick = () => openCloseDialog(x, 'lost', d.lostReasons);
+  };
+
+  draw();
+  if (keepScroll) window.scrollTo(0, y);
+  $('#fu-reload').onclick = () => renderFollowUps();
+  $$('[data-view]').forEach((b) => (b.onclick = () => { fuState.view = b.dataset.view; $$('[data-view]').forEach((x) => x.setAttribute('aria-pressed', x === b)); draw(); }));
+  $('#fu-search').oninput = (e) => { fuState.q = e.target.value; draw(); };
+  $('#fu-mine').onchange = (e) => { fuState.mine = e.target.checked; draw(); };
+}
+
+function openCloseDialog(x, outcome, reasons) {
+  const won = outcome === 'won';
+  const back = document.createElement('div');
+  back.className = 'modal-back';
+  back.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="fc-title" style="max-width:480px">
+    <h2 id="fc-title" style="margin-bottom:4px">${won ? 'Angebot gewonnen' : 'Angebot verloren'}</h2>
+    <p class="muted" style="margin:0 0 14px">Angebot <b>${esc(x.number)}</b> · ${esc(x.customer)} · ${eur(x.net)}. ${won ? 'Der Status wird in weclapp auf „angenommen“ gesetzt. Den Auftrag legst du wie gewohnt in weclapp an.' : 'Der Status wird in weclapp auf „abgelehnt“ gesetzt.'}</p>
+    <form id="fc-form">
+      ${won ? '' : `<div class="field"><label for="fc-reason">Grund</label><select id="fc-reason" required><option value="">bitte wählen …</option>${reasons.map((r) => `<option>${esc(r)}</option>`).join('')}</select></div>`}
+      <div class="field"><label for="fc-note">Notiz (optional)</label><input id="fc-note" maxlength="1000" placeholder="${won ? 'z. B. Start im Jänner' : 'z. B. Mitbewerber 15 % günstiger'}"></div>
+      <p id="fc-error" class="error" role="alert" hidden></p>
+      <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap"><button class="btn ghost" type="button" data-close>Abbrechen</button><button class="btn primary" type="submit">${won ? 'Als gewonnen markieren' : 'Als verloren markieren'}</button></div>
+    </form></div>`;
+  document.body.append(back);
+  const close = () => { back.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  back.addEventListener('click', (e) => { if (e.target === back) close(); });
+  back.querySelector('[data-close]').onclick = close;
+  (back.querySelector('#fc-reason') || back.querySelector('#fc-note')).focus();
+  back.querySelector('#fc-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = back.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    try {
+      await api(`/followups/${encodeURIComponent(x.id)}/close`, { method: 'POST', body: { outcome, reason: back.querySelector('#fc-reason')?.value, note: back.querySelector('#fc-note').value } });
+      close(); toast(won ? `Angebot ${x.number} gewonnen 🎉` : `Angebot ${x.number} als verloren markiert`);
+      fuState.open = null; renderFollowUps({ keepScroll: true });
+    } catch (ex) { btn.disabled = false; const el = back.querySelector('#fc-error'); el.textContent = ex.message; el.hidden = false; }
+  };
 }
 
 // =====================================================================

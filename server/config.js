@@ -68,6 +68,8 @@ export const config = {
   maintenanceArticlePattern: process.env.MAINTENANCE_ARTICLE_PATTERN || 'wartung',
   // ---------- Dashboard ----------
   quotationFollowUpDays: num(process.env.QUOTATION_FOLLOWUP_DAYS, 14),
+  // erste Wiedervorlage für neue Angebote: Tage nach Angebotsdatum
+  quotationFirstFollowUpDays: num(process.env.QUOTATION_FIRST_FOLLOWUP_DAYS, 7),
   // ---------- SIT-Time (Zeiten) ----------
   roundMinutes: num(process.env.ROUND_MINUTES, 15),
   articleType: process.env.ARTICLE_TYPE ?? 'SERVICE',

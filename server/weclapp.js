@@ -372,7 +372,7 @@ export async function createTimeRecord(token, r) {
 
 // ---------- Bereits gebuchte Zeiten eines Tickets ----------
 const userNameCache = new Map();
-async function userNames(token, ids) {
+export async function userNames(token, ids) {
   const missing = [...new Set(ids.filter((id) => id && !userNameCache.has(String(id))))];
   if (missing.length) {
     try {

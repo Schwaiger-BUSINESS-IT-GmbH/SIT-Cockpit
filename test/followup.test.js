@@ -1,0 +1,88 @@
+// Angebots-Wiedervorlage: offene Angebote aus weclapp + Wiedervorlage/Notizen im Cockpit
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import os from 'node:os';
+import path from 'node:path';
+import fs from 'node:fs';
+
+process.env.DEMO = '1';
+process.env.PORT = '3393';
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-followup-'));
+const { weclappMock } = await import('../server/mock/weclapp.js');
+const fu = await import('../server/followup.js');
+
+let server;
+before(async () => {
+  const app = express();
+  app.use('/__mock/weclapp', weclappMock());
+  await new Promise((r) => { server = app.listen(3393, r); });
+});
+after(() => server.close());
+
+const TOKEN = 'demo-rene';
+
+test('Fälligkeit: überfällig, heute, bald, später, keine', () => {
+  assert.equal(fu.dueState('2026-12-01', '2026-12-03'), 'overdue');
+  assert.equal(fu.dueState('2026-12-03', '2026-12-03'), 'today');
+  assert.equal(fu.dueState('2026-12-06', '2026-12-03'), 'soon');
+  assert.equal(fu.dueState('2026-12-20', '2026-12-03'), 'later');
+  assert.equal(fu.dueState(null, '2026-12-03'), 'none');
+  // erste Wiedervorlage automatisch 7 Tage nach Angebotsdatum; bewusst "keine" bleibt null
+  assert.equal(fu.dueOf({ date: Date.parse('2026-11-20T10:00:00Z') }, undefined), '2026-11-27');
+  assert.equal(fu.dueOf({ date: Date.parse('2026-11-20T10:00:00Z') }, { due: null }), null);
+});
+
+test('Liste: nur offene Angebote, Fällige zuerst, Namen und Zuständige', async () => {
+  const d = await fu.followUpList(TOKEN, { userId: '101' });
+  assert.equal(d.items.length, 5); // angenommene/abgelehnte nicht
+  assert.ok(d.items.every((x) => ['OPEN', 'ENTRY_COMPLETED', 'INQUIRED'].includes(x.status)));
+  assert.ok(d.items.every((x) => x.customer));
+  const order = { overdue: 0, today: 1, none: 2, soon: 3, later: 4 };
+  for (let i = 1; i < d.items.length; i++) assert.ok(order[d.items[i - 1].dueState] <= order[d.items[i].dueState]);
+  assert.ok(d.items.some((x) => x.responsible === 'Rene Schwaiger'));
+  assert.ok(d.items.find((x) => x.ageDays === 41).dueState === 'overdue');
+  assert.equal(d.totals.count, 5);
+  assert.ok(d.totals.due >= 3);
+});
+
+test('Wiedervorlage, Schritt, Chance und Notiz speichern', async () => {
+  const d = await fu.followUpList(TOKEN, {});
+  const x = d.items[0];
+  fu.updateFollowUp(x.id, { due: fu.addDays(d.today, 7), step: 'Do anrufen', chance: 'hot' }, 'Rene');
+  fu.updateFollowUp(x.id, { note: 'Budget kommt im Jänner' }, 'Rene');
+  const d2 = await fu.followUpList(TOKEN, {});
+  const y = d2.items.find((i) => i.id === x.id);
+  assert.equal(y.dueState, 'later');
+  assert.equal(y.dueAuto, false);
+  assert.equal(y.step, 'Do anrufen');
+  assert.equal(y.chance, 'hot');
+  assert.equal(y.notes[0].text, 'Budget kommt im Jänner');
+  assert.equal(y.notes[0].by, 'Rene');
+  assert.equal(d2.totals.hot, 1);
+  assert.throws(() => fu.updateFollowUp(x.id, { due: '3.12.' }, 'Rene'), /Datum/);
+  assert.throws(() => fu.updateFollowUp(x.id, { chance: 'sicher' }, 'Rene'), /Chance/);
+  assert.throws(() => fu.updateFollowUp(x.id, {}, 'Rene'), /Nichts/);
+});
+
+test('Gewonnen / Verloren setzt den Status in weclapp', async () => {
+  const d = await fu.followUpList(TOKEN, {});
+  const [a, b] = d.items;
+  await assert.rejects(fu.closeQuotation(TOKEN, b.id, { outcome: 'lost' }, 'Rene'), /Grund/);
+  const lost = await fu.closeQuotation(TOKEN, b.id, { outcome: 'lost', reason: 'Preis', note: 'Mitbewerber günstiger' }, 'Rene');
+  assert.equal(lost.status, 'REJECTED');
+  const won = await fu.closeQuotation(TOKEN, a.id, { outcome: 'won' }, 'Rene');
+  assert.equal(won.status, 'ACCEPTED');
+  await assert.rejects(fu.closeQuotation(TOKEN, a.id, { outcome: 'won' }, 'Rene'), /nicht mehr offen/);
+  const d2 = await fu.followUpList(TOKEN, {});
+  assert.equal(d2.items.length, d.items.length - 2);
+  assert.deepEqual(d2.closed.map((c) => c.outcome).sort(), ['lost', 'won']);
+  assert.equal(d2.closed.find((c) => c.outcome === 'lost').reason, 'Preis');
+  assert.ok(d2.closed.every((c) => c.customer && c.number));
+});
+
+test('Kundenseite: Wiedervorlage an Angebotszeilen', () => {
+  const [row] = fu.withFollowUps([{ id: 'x1', date: Date.now() - 20 * 864e5 }]);
+  assert.equal(row.followUp.dueState, 'overdue');
+  assert.equal(row.followUp.chance, 'open');
+});

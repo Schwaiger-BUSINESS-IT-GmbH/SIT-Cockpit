@@ -14,6 +14,7 @@ import * as security from './security.js';
 import * as secTickets from './security-tickets.js';
 import * as pauses from './pauses.js';
 import * as backups from './backups.js';
+import * as followup from './followup.js';
 import { roles, requireFinance } from './access.js';
 import { getStored, saveStored, removeStored } from './tokens.js';
 import { setSession, clearSession, requireSession, entraPrincipal, requireEntraIfConfigured } from './session.js';
@@ -148,6 +149,7 @@ api.get('/atera/customers/:id', h(async (req, res) => {
   // Zugehörigen weclapp-Kunden suchen (Kundennummer aus Atera-Feld, sonst Name)
   const party = await custmap.resolveParty(req.session.token, customer).catch(() => null);
   const weclapp = party ? await sales.customerFacts(req.session.token, party.id).catch((e) => ({ error: e.message })) : null;
+  if (weclapp?.quotations?.items) weclapp.quotations.items = followup.withFollowUps(weclapp.quotations.items);
   res.json({ updatedAt: c.at, customer, party, weclapp, ticketLinks: tickets.ticketLinks(customer.id) });
 }));
 
@@ -169,6 +171,11 @@ api.get('/finance/contracts', requireFinance, h(async (req, res) => res.json(awa
 api.get('/dashboard', h(async (req, res) => {
   res.json(await sales.dashboard(req.session.token, { userId: req.session.userId }));
 }));
+
+// ---------- Angebote nachverfolgen (Wiedervorlage) ----------
+api.get('/followups', h(async (req, res) => res.json(await followup.followUpList(req.session.token, { userId: req.session.userId }))));
+api.put('/followups/:id', h(async (req, res) => res.json(followup.updateFollowUp(req.params.id, req.body || {}, req.session.name || req.session.userId))));
+api.post('/followups/:id/close', h(async (req, res) => res.json(await followup.closeQuotation(req.session.token, req.params.id, req.body || {}, req.session.name || req.session.userId))));
 
 // ---------- Angebotsboard ----------
 api.get('/offer/catalog', h(async (req, res) => res.json(await offers.catalog(req.session.token, req.query.lang))));

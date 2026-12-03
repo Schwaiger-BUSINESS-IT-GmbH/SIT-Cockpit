@@ -31,11 +31,14 @@ export function registerSales(r, { applyFilters, parties, tickets, timeRecords, 
 
   // Angebote
   const quotations = [];
+  const owner = ['101', '102', '101', '', '102', '101', '101', '102'];
+  const subjects = ['Managed Clients + Firewall', 'Server-Erneuerung', 'Microsoft 365 Umstellung', 'Backup & Notfallplan', 'Netzwerk-Erweiterung', 'Managed Services', 'Arbeitsplätze', 'Firewall'];
   const addQuotation = (partyId, days, status, items) => {
     const quotationItems = items.map(([articleId, quantity], i) => ({ id: `qi${quotations.length}-${i}`, articleId, quantity: String(quantity), unitPrice: String(priceOf(articleId)), positionNumber: i + 1 }));
     const net = quotationItems.reduce((s, it) => s + Number(it.unitPrice) * Number(it.quantity), 0);
     quotations.push({
       id: String(3000 + quotations.length), quotationNumber: String(24100 + quotations.length), customerId: partyId, status,
+      responsibleUserId: owner[quotations.length] || null, commission: subjects[quotations.length] || '',
       quotationDate: ago(days), validTo: ago(days - 30), lastModifiedDate: ago(Math.max(days - 2, 0)), netAmount: net.toFixed(2), grossAmount: (net * 1.2).toFixed(2), quotationItems,
     });
   };
@@ -275,7 +278,10 @@ export function registerSales(r, { applyFilters, parties, tickets, timeRecords, 
   r.post('/quotation/id/:id/updateStatus', (req, res) => {
     const q = quotations.find((x) => x.id === req.params.id);
     if (!q) return res.status(404).json({ title: 'Not Found' });
-    q.status = req.body?.status || q.status;
+    const st = req.body?.status;
+    if (!['OPEN', 'ENTRY_COMPLETED', 'INQUIRED', 'ACCEPTED', 'REJECTED', 'CANCELLED'].includes(st)) return res.status(400).json({ title: 'validation failed', messages: [{ location: 'status', message: 'invalid status' }] });
+    q.status = st;
+    q.lastModifiedDate = Date.now();
     res.json({ result: q });
   });
   void documents;
