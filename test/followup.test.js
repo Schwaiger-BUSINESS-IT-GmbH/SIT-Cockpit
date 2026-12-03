@@ -7,7 +7,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 
 process.env.DEMO = '1';
-process.env.PORT = '3393';
+process.env.PORT = '3398';
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-followup-'));
 const { weclappMock } = await import('../server/mock/weclapp.js');
 const fu = await import('../server/followup.js');
@@ -16,7 +16,7 @@ let server;
 before(async () => {
   const app = express();
   app.use('/__mock/weclapp', weclappMock());
-  await new Promise((r) => { server = app.listen(3393, r); });
+  await new Promise((r) => { server = app.listen(3398, r); });
 });
 after(() => server.close());
 
@@ -67,7 +67,7 @@ test('Wiedervorlage, Schritt, Chance und Notiz speichern', async () => {
 
 test('Gewonnen / Verloren setzt den Status in weclapp', async () => {
   const d = await fu.followUpList(TOKEN, {});
-  const [a, b] = d.items;
+  const [a, b] = d.items.filter((i) => !i.ordered && i.versions.length === 1);
   await assert.rejects(fu.closeQuotation(TOKEN, b.id, { outcome: 'lost' }, 'Rene'), /Grund/);
   const lost = await fu.closeQuotation(TOKEN, b.id, { outcome: 'lost', reason: 'Preis', note: 'Mitbewerber günstiger' }, 'Rene');
   assert.ok(lost.results.every((r) => r.status === 'REJECTED'));
@@ -125,4 +125,42 @@ test('Link ins Angebot: neue weclapp-Oberfläche /app/quotation/<id>', async () 
   try {
     assert.equal(fu.quotationUrl({ id: '384944', quotationNumber: '1361' }), 'https://sit01.weclapp.com/app/quotation/384944');
   } finally { config.weclappWebUrl = old; }
+});
+
+test('Schon beauftragt: freier Auftrag / Rechnung mit ähnlichem Betrag nach dem Angebotsdatum', () => {
+  const g = [{ id: 'g1', versions: [{ id: '1', customerId: '7', quotationDate: 1000 * 864e5, netAmount: '1000' }] }];
+  const doc = (o) => ({ kind: 'salesOrder', id: 'o1', number: '31', customerId: '7', date: 1005 * 864e5, net: 1050, quotationId: null, ...o });
+  assert.equal(fu.matchOrders(g, [doc()]).g1.diffPct, 5);
+  assert.equal(fu.matchOrders(g, [doc({ net: 1300 })]).g1, undefined); // zu weit weg
+  assert.equal(fu.matchOrders(g, [doc({ customerId: '8' })]).g1, undefined); // anderer Kunde
+  assert.equal(fu.matchOrders(g, [doc({ date: 900 * 864e5 })]).g1, undefined); // vor dem Angebot
+  assert.equal(fu.matchOrders(g, [doc({ quotationId: '99' })]).g1, undefined); // aus anderem Angebot
+  // ein Beleg passt nur zu einem Angebot – der bessere Treffer gewinnt
+  const g2 = [...g, { id: 'g2', versions: [{ id: '2', customerId: '7', quotationDate: 1000 * 864e5, netAmount: '1040' }] }];
+  const m = fu.matchOrders(g2, [doc()]);
+  assert.ok(m.g2 && !m.g1);
+});
+
+test('Mock: Legacy-Angebot gewinnen ohne updateStatus, beauftragt über Rechnung, zählt nicht als Abschluss', async () => {
+  const d = await fu.followUpList(TOKEN, {});
+  const x = d.items.find((i) => i.ordered?.kind === 'salesInvoice');
+  assert.ok(x, 'Rechnung 2026312 erkannt');
+  assert.equal(x.ordered.number, '2026312');
+  assert.ok(d.items.some((i) => i.ordered?.kind === 'salesOrder' && i.ordered.number === '31290'));
+  assert.equal(d.totals.ordered, 2);
+  const r = await fu.closeQuotation(TOKEN, x.id, { outcome: 'won', note: 'Beauftragt über Rechnung 2026312', viaOrder: x.ordered }, 'Rene');
+  assert.equal(r.results[0].status, 'ACCEPTED');
+  assert.equal(r.results[0].legacy, true);
+  assert.ok(fu.acceptedViaExistingOrder().has(x.quotationId));
+  const { dashboard } = await import('../server/sales.js');
+  const dash = await dashboard(TOKEN, { userId: '101' });
+  assert.ok(dash.accepted.lateCount >= 1);
+});
+
+test('Mock: Legacy-Angebot verlieren setzt den Status direkt', async () => {
+  const d = await fu.followUpList(TOKEN, {});
+  const y = d.items.find((i) => i.ordered?.kind === 'salesOrder');
+  const r = await fu.closeQuotation(TOKEN, y.id, { outcome: 'lost', reason: 'Preis' }, 'Rene');
+  assert.equal(r.results[0].legacy, true);
+  assert.ok(r.results.every((z) => z.status === 'REJECTED'));
 });

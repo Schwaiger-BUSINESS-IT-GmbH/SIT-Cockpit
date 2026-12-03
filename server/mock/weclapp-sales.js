@@ -70,6 +70,15 @@ export function registerSales(r, { applyFilters, parties, tickets, timeRecords, 
     grossAmount: gross.toFixed(2), netAmount: (gross / 1.2).toFixed(2), paid: false, paymentStatus: 'OPEN', status: 'OPEN_ITEM_CREATED',
   }));
 
+  // Angebote, die der Kunde ohne Umwandlung beauftragt hat (freier Auftrag bzw. direkte Rechnung)
+  const qOf = (partyId) => quotations.find((q) => q.customerId === partyId && ['OPEN', 'ENTRY_COMPLETED', 'INQUIRED'].includes(q.status));
+  const q503 = qOf('503');
+  q503.legacy = true;
+  salesOrders.push({ id: '4900', orderNumber: '31290', customerId: '503', orderDate: ago(10), netAmount: (Number(q503.netAmount) * 1.03).toFixed(2), status: 'ORDER_CONFIRMATION_PRINTED', invoiced: false, quotationId: null });
+  const q509 = qOf('509');
+  q509.legacy = true; // altes Angebot: updateStatus geht nicht
+  salesInvoices.push({ id: '5900', invoiceNumber: '2026312', customerId: '509', invoiceDate: ago(20), dueDate: ago(6), netAmount: q509.netAmount, grossAmount: (Number(q509.netAmount) * 1.2).toFixed(2), paid: true, paymentStatus: 'PAID', status: 'OPEN_ITEM_CREATED' });
+
   // ---------- Finanzdaten (Demo) ----------
   let seed = 7;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
@@ -271,15 +280,29 @@ export function registerSales(r, { applyFilters, parties, tickets, timeRecords, 
     const q = quotations.find((x) => x.id === req.params.id);
     if (!q) return res.status(404).json({ title: 'Not Found' });
     q.status = 'ACCEPTED';
+    q.lastModifiedDate = Date.now();
     if (req.body?.quotationType === 'SALES_ORDER') {
       salesOrders.push({ id: String(4000 + salesOrders.length), orderNumber: String(31200 + salesOrders.length), customerId: q.customerId, orderDate: Date.now(), netAmount: q.netAmount, status: 'ORDER_ENTRY_IN_PROGRESS', invoiced: false, quotationId: q.id });
       console.log('[mock] Auftrag aus Angebot', q.quotationNumber);
     }
     res.json({ result: q });
   });
+  r.get('/quotation/id/:id', (req, res) => {
+    const q = quotations.find((x) => x.id === req.params.id);
+    q ? res.json(q) : res.status(404).json({ title: 'Not Found' });
+  });
+  r.put('/quotation/id/:id', (req, res) => {
+    const q = quotations.find((x) => x.id === req.params.id);
+    if (!q) return res.status(404).json({ title: 'Not Found' });
+    const b = req.body || {};
+    if (b.status && !['OPEN', 'ENTRY_COMPLETED', 'INQUIRED', 'ACCEPTED', 'REJECTED', 'CANCELLED'].includes(b.status)) return res.status(400).json({ title: 'validation failed' });
+    Object.assign(q, b, { id: q.id, lastModifiedDate: Date.now() });
+    res.json(q);
+  });
   r.post('/quotation/id/:id/updateStatus', (req, res) => {
     const q = quotations.find((x) => x.id === req.params.id);
     if (!q) return res.status(404).json({ title: 'Not Found' });
+    if (q.legacy) return res.status(400).json({ title: 'update status can only be used for non legacy quotations', detail: 'update status can only be used for non legacy quotations' });
     const st = req.body?.status;
     if (!['OPEN', 'ENTRY_COMPLETED', 'INQUIRED', 'ACCEPTED', 'REJECTED', 'CANCELLED'].includes(st)) return res.status(400).json({ title: 'validation failed', messages: [{ location: 'status', message: 'invalid status' }] });
     q.status = st;

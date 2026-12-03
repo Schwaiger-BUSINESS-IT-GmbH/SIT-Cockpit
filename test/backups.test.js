@@ -82,5 +82,6 @@ test('Wochentabelle aus dem Atera-Mock', async () => {
   const cur = await bk.backupReport({ week: 0 });
   assert.ok(cur.days.some((d) => d.lastNight));
   assert.notEqual(cur.totals.lastNightFailed, null);
-  assert.ok(cur.customers.every((x) => x.cells.filter((_, i) => cur.days[i].future).every((y) => y.status === 'future')));
+  // Zukunft ohne Meldungen bleibt leer (Meldungen der laufenden Nacht werden schon gezeigt)
+  assert.ok(cur.customers.every((x) => x.cells.filter((y, i) => cur.days[i].future && !y.events.length).every((y) => y.status === 'future')));
 });

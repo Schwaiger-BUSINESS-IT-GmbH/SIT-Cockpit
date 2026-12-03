@@ -8,8 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
 import { request, unwrap, userNames, entityFields } from './weclapp.js';
-import { OPEN_QUOTATION } from './sales.js';
-import { baseNumber, versionNo, groupId, groupVersions } from './quotation-versions.js';
+import { baseNumber, versionNo, groupId, groupVersions, OPEN_QUOTATION } from './quotation-versions.js';
 
 export { baseNumber, groupId, groupVersions };
 
@@ -99,6 +98,68 @@ function recordOf(store, g) {
   return old || null;
 }
 
+// ---------------------------------------------------------------- schon beauftragt?
+/** Toleranz beim Betragsvergleich Angebot <-> Auftrag/Rechnung (netto) */
+export const MATCH_TOLERANCE = 0.15;
+const docUrl = (kind, id) => { const o = webOrigin(); return o && id ? `${o}/app/${kind}/${encodeURIComponent(id)}` : null; };
+
+/**
+ * Freie Aufträge und Rechnungen desselben Kunden nach dem Angebotsdatum mit ähnlichem Betrag
+ * (± 15 %) -> "vermutlich schon beauftragt". Jeder Beleg passt höchstens zu einem Angebot
+ * (bester Treffer zuerst). Aufträge, die aus einem Angebot entstanden sind, zählen nicht.
+ * rein + testbar: groups wie aus groupVersions, docs = [{ kind, id, number, customerId, date, net, quotationId }]
+ */
+export function matchOrders(groups, docs) {
+  const cands = [];
+  for (const g of groups) {
+    const cust = String(g.versions[0].customerId || '');
+    const from = Math.min(...g.versions.map((v) => n(v.quotationDate) || Infinity));
+    for (const d of docs) {
+      if (String(d.customerId) !== cust || d.quotationId || !(d.net > 0) || (Number.isFinite(from) && d.date < from - D)) continue;
+      // Abweichung zur am besten passenden Version
+      const diff = Math.min(...g.versions.map((v) => (n(v.netAmount) > 0 ? Math.abs(d.net - n(v.netAmount)) / n(v.netAmount) : Infinity)));
+      if (diff <= MATCH_TOLERANCE) cands.push({ g: g.id, d, diff });
+    }
+  }
+  cands.sort((a, b) => a.diff - b.diff || b.d.date - a.d.date);
+  const out = {};
+  const used = new Set();
+  for (const c of cands) {
+    const key = `${c.d.kind}:${c.d.id}`;
+    if (out[c.g] || used.has(key)) continue;
+    used.add(key);
+    out[c.g] = { kind: c.d.kind, id: c.d.id, number: c.d.number, date: c.d.date, net: c.d.net, diffPct: Math.round(c.diff * 1000) / 10, url: docUrl(c.d.kind, c.d.id) };
+  }
+  return out;
+}
+
+async function existingOrders(token, groups) {
+  const customers = [...new Set(groups.map((g) => String(g.versions[0].customerId || '')).filter(Boolean))];
+  if (!customers.length) return [];
+  const from = Math.min(...groups.flatMap((g) => g.versions.map((v) => n(v.quotationDate) || Infinity)));
+  const since = Number.isFinite(from) ? from - D : Date.now() - 365 * D;
+  const docs = [];
+  for (let i = 0; i < customers.length; i += 80) {
+    const ids = JSON.stringify(customers.slice(i, i + 80));
+    const [orders, invoices] = await Promise.all([
+      get(token, '/salesOrder', { 'customerId-in': ids, 'orderDate-ge': since, properties: 'id,orderNumber,customerId,orderDate,netAmount,status,quotationId', pageSize: 1000 }).catch(() => []),
+      get(token, '/salesInvoice', { 'customerId-in': ids, 'invoiceDate-ge': since, properties: 'id,invoiceNumber,customerId,invoiceDate,netAmount,status,salesOrderId', pageSize: 1000 }).catch(() => []),
+    ]);
+    for (const o of orders) if (o.status !== 'CANCELLED') docs.push({ kind: 'salesOrder', id: String(o.id), number: o.orderNumber || '', customerId: String(o.customerId), date: n(o.orderDate), net: n(o.netAmount), quotationId: o.quotationId || null });
+    // Rechnungen, die zu einem Auftrag gehören, sind über den Auftrag schon abgedeckt
+    for (const x of invoices) if (x.status !== 'CANCELLED' && !x.salesOrderId) docs.push({ kind: 'salesInvoice', id: String(x.id), number: x.invoiceNumber || '', customerId: String(x.customerId), date: n(x.invoiceDate), net: n(x.netAmount), quotationId: null });
+  }
+  return docs;
+}
+
+/** IDs der Angebote, die nachträglich als gewonnen markiert wurden, weil der Kunde schon über
+ *  einen freien Auftrag / eine Rechnung beauftragt hatte (für "Angenommen diesen Monat") */
+export function acceptedViaExistingOrder() {
+  const ids = new Set();
+  for (const rec of Object.values(read())) if (rec.closed?.viaOrder) for (const id of rec.closed.acceptedIds || []) ids.add(String(id));
+  return ids;
+}
+
 /** Liste für die Seite "Angebote" (+ Zusammenfassung für Startseite und Menü) */
 export async function followUpList(token, { userId, now = Date.now() } = {}) {
   const { rows, field } = await openQuotations(token);
@@ -130,6 +191,7 @@ export async function followUpList(token, { userId, now = Date.now() } = {}) {
   }
   if (dirty) write(store);
 
+  const ordered = matchOrders(groups, await existingOrders(token, groups).catch(() => []));
   const items = groups.map((g) => {
     const q = g.versions[0];
     const rec = store[g.id] || {};
@@ -150,6 +212,7 @@ export async function followUpList(token, { userId, now = Date.now() } = {}) {
       ageDays: base.firstDate ? Math.max(0, Math.floor((now - base.firstDate) / D)) : null,
       expired: !!(base.validTo && base.validTo < now),
       due, dueAuto: !('due' in rec), dueState: dueState(due, today),
+      ordered: ordered[g.id] || null,
       step: rec.step || '', chance: rec.chance || 'open',
       notes: (rec.notes || []).slice(-50).reverse(),
       updatedAt: rec.updatedAt || null, updatedBy: rec.updatedBy || '',
@@ -170,6 +233,7 @@ export async function followUpList(token, { userId, now = Date.now() } = {}) {
       due: due.length, dueMine: due.filter(mine).length, dueNet: due.reduce((s, x) => s + x.net, 0),
       hot: items.filter((x) => x.chance === 'hot').length, hotNet: items.filter((x) => x.chance === 'hot').reduce((s, x) => s + x.net, 0),
       noStep: items.filter((x) => !x.step && !x.notes.length).length,
+      ordered: items.filter((x) => x.ordered).length, orderedNet: items.filter((x) => x.ordered).reduce((s, x) => s + x.net, 0),
     },
   };
 }
@@ -202,16 +266,44 @@ export function updateFollowUp(id, patch, user, now = Date.now()) {
   return rec;
 }
 
-async function setStatus(token, id, status) {
+const isLegacyError = (e) => /legacy/i.test(`${e?.message || ''} ${JSON.stringify(e?.body || '')}`);
+
+/**
+ * Status eines Angebots setzen. Neue Angebote über updateStatus (Workflow); ältere "Legacy"-Angebote
+ * lehnt weclapp dort ab ("update status can only be used for non legacy quotations"), dann:
+ * angenommen -> accept ohne Folgebeleg (quotationType NONE), abgelehnt -> Status direkt am Angebot.
+ */
+async function setStatus(token, id, status, { rejectionReason } = {}) {
+  const path = `/quotation/id/${encodeURIComponent(id)}`;
+  const direct = async (st) => {
+    const cur = unwrap(await request(token, 'GET', path));
+    await request(token, 'PUT', path, { body: { ...cur, status: st, ...(rejectionReason && st !== 'ACCEPTED' ? { rejectionReason } : {}) } });
+    return st;
+  };
   try {
-    await request(token, 'POST', `/quotation/id/${encodeURIComponent(id)}/updateStatus`, { body: { status } });
-    return status;
+    await request(token, 'POST', `${path}/updateStatus`, { body: { status } });
   } catch (e) {
+    if (e.status !== 400) throw e;
+    if (isLegacyError(e)) {
+      if (status === 'ACCEPTED') {
+        await request(token, 'POST', `${path}/accept`, { body: { quotationType: 'NONE' } });
+        return { status, legacy: true };
+      }
+      try { return { status: await direct(status), legacy: true }; } catch (e2) {
+        if (status !== 'REJECTED' || e2.status !== 400) throw e2;
+        return { status: await direct('CANCELLED'), legacy: true };
+      }
+    }
     // ältere Mandanten kennen "abgelehnt" nicht -> storniert
-    if (status !== 'REJECTED' || e.status !== 400) throw e;
-    await request(token, 'POST', `/quotation/id/${encodeURIComponent(id)}/updateStatus`, { body: { status: 'CANCELLED' } });
-    return 'CANCELLED';
+    if (status !== 'REJECTED') throw e;
+    await request(token, 'POST', `${path}/updateStatus`, { body: { status: 'CANCELLED' } });
+    return { status: 'CANCELLED', legacy: false };
   }
+  // Ablehnungsgrund am Angebot vermerken (Komfort, Fehler egal)
+  if (rejectionReason && status === 'REJECTED') {
+    try { const cur = unwrap(await request(token, 'GET', path)); await request(token, 'PUT', path, { body: { ...cur, rejectionReason } }); } catch { /* egal */ }
+  }
+  return { status, legacy: false };
 }
 
 /**
@@ -219,7 +311,7 @@ async function setStatus(token, id, status) {
  * Gewonnen: gewählte Version (Standard: neueste) -> angenommen, übrige Versionen -> abgelehnt.
  * Verloren: alle offenen Versionen -> abgelehnt.
  */
-export async function closeQuotation(token, id, { outcome, reason, note, versionId } = {}, user, now = Date.now()) {
+export async function closeQuotation(token, id, { outcome, reason, note, versionId, viaOrder } = {}, user, now = Date.now()) {
   id = String(id || '');
   if (!validId(id)) throw bad('Angebot fehlt');
   if (!['won', 'lost'].includes(outcome)) throw bad('Ungültiges Ergebnis');
@@ -231,8 +323,11 @@ export async function closeQuotation(token, id, { outcome, reason, note, version
   if (outcome === 'won' && !winner) throw bad('Version nicht gefunden');
 
   const results = [];
-  if (winner) results.push({ id: String(winner.id), number: winner.quotationNumber, status: await setStatus(token, winner.id, 'ACCEPTED') });
-  for (const v of g.versions.filter((x) => x !== winner)) results.push({ id: String(v.id), number: v.quotationNumber, status: await setStatus(token, v.id, 'REJECTED') });
+  const why = outcome === 'lost' ? `${reason}${note ? `: ${String(note).trim().slice(0, 200)}` : ''}` : 'Andere Version angenommen';
+  if (winner) results.push({ id: String(winner.id), number: winner.quotationNumber, ...(await setStatus(token, winner.id, 'ACCEPTED')) });
+  for (const v of g.versions.filter((x) => x !== winner)) results.push({ id: String(v.id), number: v.quotationNumber, ...(await setStatus(token, v.id, 'REJECTED', { rejectionReason: why })) });
+  // schon über freien Auftrag / Rechnung beauftragt?
+  const via = outcome === 'won' && viaOrder?.kind && viaOrder?.id ? { kind: String(viaOrder.kind).slice(0, 20), id: String(viaOrder.id).slice(0, 40), number: String(viaOrder.number || '').slice(0, 40) } : null;
 
   const main = winner || g.versions[0];
   const store = read();
@@ -240,7 +335,10 @@ export async function closeQuotation(token, id, { outcome, reason, note, version
   const text = String(note || '').trim().slice(0, 1000);
   const vtxt = g.versions.length > 1 && winner ? ` (Version ${versionNo(winner, field)})` : '';
   (rec.notes ||= []).push({ at: now, by: user || '', text: outcome === 'won' ? `Gewonnen${vtxt}${text ? `: ${text}` : ''}` : `Verloren (${reason})${text ? `: ${text}` : ''}` });
-  rec.closed = { outcome, reason: outcome === 'lost' ? reason : '', status: results[0].status, at: now, by: user || '', versions: results.length };
+  rec.closed = {
+    outcome, reason: outcome === 'lost' ? reason : '', status: results[0].status, at: now, by: user || '', versions: results.length,
+    ...(via ? { viaOrder: via, acceptedIds: results.filter((x) => x.status === 'ACCEPTED').map((x) => x.id) } : {}),
+  };
   rec.number = main.quotationNumber || '';
   rec.net = n(main.netAmount);
   rec.customer = (await partyNames(token, [main.customerId]))[main.customerId] || '';

@@ -678,7 +678,7 @@ async function renderDashboard() {
     <section class="kpis">
       <div class="kpi"><div class="label">Offene Angebote</div><div class="value">${v(q, (x) => eur0(x.net))}</div><div class="sub">${v(q, (x) => plural(x.count, 'Angebot', 'Angebote'))}</div>${errSub(q)}</div>
       <div class="kpi"><div class="label">Nachfassen (älter ${d.followUpDays} Tage)</div><div class="value">${v(q, (x) => x.followUpCount)}</div><div class="sub">${v(q, (x) => eur0(x.followUpNet) + ' netto')}</div></div>
-      <div class="kpi"><div class="label">Angenommen diesen Monat</div><div class="value">${v(d.accepted, (x) => eur0(x.net))}</div><div class="sub">${v(d.accepted, (x) => plural(x.count, 'Angebot', 'Angebote'))}</div>${errSub(d.accepted)}</div>
+      <div class="kpi"><div class="label">Angenommen diesen Monat</div><div class="value">${v(d.accepted, (x) => eur0(x.net))}</div><div class="sub">${v(d.accepted, (x) => plural(x.count, 'Angebot', 'Angebote') + (x.lateCount ? ` · ohne ${x.lateCount} nachträglich angenommene` : ''))}</div>${errSub(d.accepted)}</div>
       <div class="kpi"><div class="label">Managed Services / Monat</div><div class="value">${v(d.contracts, (x) => eur0(x.monthly))}</div><div class="sub">${v(d.contracts, (x) => plural(x.count, 'aktiver Vertrag', 'aktive Verträge'))}</div>${errSub(d.contracts)}</div>
       <div class="kpi"><div class="label">Offene Aufträge</div><div class="value">${v(d.orders, (x) => eur0(x.net))}</div><div class="sub">${v(d.orders, (x) => plural(x.count, 'Auftrag', 'Aufträge'))}</div>${errSub(d.orders)}</div>
       <div class="kpi"><div class="label">Offene Tickets</div><div class="value">${v(d.tickets, (x) => x.open)}</div>${errSub(d.tickets)}</div>
@@ -944,10 +944,11 @@ async function renderFollowUps({ keepScroll = false } = {}) {
       <div class="kpi"><div class="label">Offene Angebote</div><div class="value">${eur0(t.net)}</div><div class="sub">${plural(t.count, 'Angebot', 'Angebote')}${t.versions > t.count ? ` · ${t.versions} Versionen zusammengefasst` : ''}</div></div>
       <div class="kpi"><div class="label">Heiß</div><div class="value">${eur0(t.hotNet)}</div><div class="sub">${plural(t.hot, 'Angebot', 'Angebote')} mit guter Chance</div></div>
       <div class="kpi ${t.noStep ? 'warn' : ''}"><div class="label">Noch unbearbeitet</div><div class="value">${t.noStep}</div><div class="sub">ohne nächsten Schritt oder Notiz</div></div>
+      ${t.ordered ? `<div class="kpi warn"><div class="label">Vermutlich schon beauftragt</div><div class="value">${t.ordered}</div><div class="sub">${eur0(t.orderedNet)} · freier Auftrag oder Rechnung gefunden</div></div>` : ''}
     </section>
     <div class="toolbar">
       <div class="seg" role="group" aria-label="Ansicht">
-        ${[['due', `Fällig (${t.due})`], ['all', `Alle (${t.count})`], ['hot', `Heiß (${t.hot})`]].map(([k, l]) => `<button type="button" data-view="${k}" aria-pressed="${fuState.view === k}">${l}</button>`).join('')}
+        ${[['due', `Fällig (${t.due})`], ['all', `Alle (${t.count})`], ['hot', `Heiß (${t.hot})`], ...(t.ordered ? [['ordered', `Schon beauftragt? (${t.ordered})`]] : [])].map(([k, l]) => `<button type="button" data-view="${k}" aria-pressed="${fuState.view === k}">${l}</button>`).join('')}
       </div>
       <input id="fu-search" class="search" type="search" placeholder="Kunde, Nummer oder Betreff …" value="${esc(fuState.q)}" aria-label="Angebote suchen">
       <label class="check"><input type="checkbox" id="fu-mine"${fuState.mine ? ' checked' : ''}> nur meine</label>
@@ -963,12 +964,13 @@ async function renderFollowUps({ keepScroll = false } = {}) {
     return `<article class="fu-item ${x.dueState}${open ? ' open' : ''}" data-id="${esc(x.id)}">
       <button class="fu-head" type="button" aria-expanded="${open}">
         <span class="fu-when">${fuDueChip(x)}</span>
-        <span class="fu-main"><b>${esc(x.customer || 'Unbekannter Kunde')}</b>${x.chance !== 'open' ? ` <span class="fu-chance ${x.chance}">${FU_CHANCE[x.chance]}</span>` : ''}
+        <span class="fu-main"><b>${esc(x.customer || 'Unbekannter Kunde')}</b>${x.chance !== 'open' ? ` <span class="fu-chance ${x.chance}">${FU_CHANCE[x.chance]}</span>` : ''}${x.ordered ? ' <span class="fu-chance ordered">vermutlich schon beauftragt</span>' : ''}
           <span class="muted small">Angebot ${esc(x.number)}${x.versions.length > 1 ? ` · <span class="fu-ver">${x.versions.length} Versionen</span>` : ''}${x.subject ? ` · ${esc(x.subject)}` : ''} · ${date(x.date)}${x.ageDays != null ? ` (${x.ageDays} Tage offen)` : ''}${x.expired ? ' · <span class="fu-exp">Gültigkeit abgelaufen</span>' : ''}</span>
           <span class="fu-step">${x.step ? `→ ${esc(x.step)}` : last ? `<span class="muted">${esc(last.text)}</span>` : '<span class="muted">Noch kein nächster Schritt</span>'}</span></span>
         <span class="fu-net">${eur0(x.net)}<span class="muted small">${esc(x.responsible || 'ohne Zuständigen')}</span></span>
       </button>
       ${open ? `<div class="fu-body">
+        ${x.ordered ? `<div class="banner warn fu-ordered"><div><b>Vermutlich schon beauftragt</b>${FU_DOC[x.ordered.kind] || 'Beleg'} ${x.ordered.url ? `<a href="${esc(x.ordered.url)}" target="_blank" rel="noopener">${esc(x.ordered.number)} ↗</a>` : esc(x.ordered.number)} vom ${date(x.ordered.date)} über ${eur(x.ordered.net)} netto (${x.ordered.diffPct ? `${nf(x.ordered.diffPct)} % Abweichung` : 'gleicher Betrag'}) – ohne Verknüpfung zum Angebot. Stimmt das, als gewonnen markieren: Das Angebot wird in weclapp „angenommen“, ohne neuen Auftrag, und zählt nicht als Abschluss dieses Monats.</div><button class="btn small fu-won" type="button" id="fu-won-order">Als gewonnen markieren</button></div>` : ''}
         <div class="fu-grid">
           <div class="field"><label>Wiedervorlage</label>
             <div class="fu-quick">${[['+3 Tage', 3], ['+1 Woche', 7], ['+2 Wochen', 14], ['+1 Monat', 30]].map(([l, n]) => `<button class="btn small" type="button" data-due="${fuAdd(d.today, n)}">${l}</button>`).join('')}</div>
@@ -996,6 +998,7 @@ async function renderFollowUps({ keepScroll = false } = {}) {
     let rows = d.items;
     if (fuState.view === 'due') rows = rows.filter((x) => x.dueState === 'overdue' || x.dueState === 'today' || x.dueState === 'none');
     if (fuState.view === 'hot') rows = rows.filter((x) => x.chance === 'hot');
+    if (fuState.view === 'ordered') rows = rows.filter((x) => x.ordered);
     if (fuState.mine) rows = rows.filter((x) => !x.responsibleId || x.responsibleId === me);
     if (q) rows = rows.filter((x) => `${x.customer} ${x.number} ${x.subject} ${x.step}`.toLowerCase().includes(q));
     const empty = fuState.view === 'due' ? '<div class="banner ok" style="margin:0"><div><b>Heute nichts nachzufassen</b>Alle offenen Angebote haben eine Wiedervorlage in der Zukunft. Unter „Alle“ siehst du die komplette Liste.</div></div>' : '<p class="empty">Keine Angebote gefunden.</p>';
@@ -1022,6 +1025,8 @@ async function renderFollowUps({ keepScroll = false } = {}) {
     $('#fu-note-save', el).onclick = () => note();
     $('#fu-note-week', el).onclick = () => note({ due: fuAdd(d.today, 7) });
     $('#fu-won', el).onclick = () => openCloseDialog(x, 'won', d.lostReasons);
+    const wo = $('#fu-won-order', el);
+    if (wo) wo.onclick = () => openCloseDialog(x, 'won', d.lostReasons, { viaOrder: x.ordered });
     $('#fu-lost', el).onclick = () => openCloseDialog(x, 'lost', d.lostReasons);
   };
 
@@ -1033,17 +1038,21 @@ async function renderFollowUps({ keepScroll = false } = {}) {
   $('#fu-mine').onchange = (e) => { fuState.mine = e.target.checked; draw(); };
 }
 
-function openCloseDialog(x, outcome, reasons) {
+const FU_DOC = { salesOrder: 'Auftrag', salesInvoice: 'Rechnung', manual: 'Beleg' };
+function openCloseDialog(x, outcome, reasons, { viaOrder = null } = {}) {
   const won = outcome === 'won';
+  const via = viaOrder || x.ordered;
   const back = document.createElement('div');
   back.className = 'modal-back';
   back.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="fc-title" style="max-width:480px">
     <h2 id="fc-title" style="margin-bottom:4px">${won ? 'Angebot gewonnen' : 'Angebot verloren'}</h2>
-    <p class="muted" style="margin:0 0 14px">Angebot <b>${esc(x.number)}</b> · ${esc(x.customer)} · ${eur(x.net)}. ${won ? 'Der Status wird in weclapp auf „angenommen“ gesetzt. Den Auftrag legst du wie gewohnt in weclapp an.' : `Der Status wird in weclapp auf „abgelehnt“ gesetzt${x.versions.length > 1 ? `, für alle ${x.versions.length} Versionen` : ''}.`}</p>
+    <p class="muted" style="margin:0 0 14px">Angebot <b>${esc(x.number)}</b> · ${esc(x.customer)} · ${eur(x.net)}. ${won ? 'Der Status wird in weclapp auf „angenommen“ gesetzt – es wird kein Auftrag angelegt.' : `Der Status wird in weclapp auf „abgelehnt“ gesetzt${x.versions.length > 1 ? `, für alle ${x.versions.length} Versionen` : ''}.`}</p>
     <form id="fc-form">
       ${won && x.versions.length > 1 ? `<div class="field"><label for="fc-version">Welche Version wurde angenommen?</label><select id="fc-version">${x.versions.map((v, i) => `<option value="${esc(v.id)}"${i === 0 ? ' selected' : ''}>${esc(v.number)} · V${v.version} · ${date(v.date)} · ${eur(v.net)}</option>`).join('')}</select><span class="muted small">Die übrigen Versionen werden in weclapp auf „abgelehnt“ gesetzt.</span></div>` : ''}
       ${won ? '' : `<div class="field"><label for="fc-reason">Grund</label><select id="fc-reason" required><option value="">bitte wählen …</option>${reasons.map((r) => `<option>${esc(r)}</option>`).join('')}</select></div>`}
-      <div class="field"><label for="fc-note">Notiz (optional)</label><input id="fc-note" maxlength="1000" placeholder="${won ? 'z. B. Start im Jänner' : 'z. B. Mitbewerber 15 % günstiger'}"></div>
+      ${won ? `<label class="check"><input type="checkbox" id="fc-via"${viaOrder ? ' checked' : ''}><span>Kunde hat schon über einen anderen Auftrag bzw. eine Rechnung beauftragt <span class="muted small">(zählt nicht als Abschluss dieses Monats)</span></span></label>
+      <div class="field" id="fc-via-f"${viaOrder ? '' : ' hidden'}><label for="fc-via-no">Auftrags- bzw. Rechnungsnummer</label><input id="fc-via-no" maxlength="40" value="${esc(via?.number || '')}" placeholder="z. B. 31245"></div>` : ''}
+      <div class="field"><label for="fc-note">Notiz (optional)</label><input id="fc-note" maxlength="1000" value="${viaOrder ? esc(`Beauftragt über ${FU_DOC[viaOrder.kind] || 'Beleg'} ${viaOrder.number}`) : ''}" placeholder="${won ? 'z. B. Start im Jänner' : 'z. B. Mitbewerber 15 % günstiger'}"></div>
       <p id="fc-error" class="error" role="alert" hidden></p>
       <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap"><button class="btn ghost" type="button" data-close>Abbrechen</button><button class="btn primary" type="submit">${won ? 'Als gewonnen markieren' : 'Als verloren markieren'}</button></div>
     </form></div>`;
@@ -1054,12 +1063,20 @@ function openCloseDialog(x, outcome, reasons) {
   back.addEventListener('click', (e) => { if (e.target === back) close(); });
   back.querySelector('[data-close]').onclick = close;
   (back.querySelector('#fc-reason') || back.querySelector('#fc-note')).focus();
+  const viaBox = back.querySelector('#fc-via');
+  if (viaBox) viaBox.onchange = () => { back.querySelector('#fc-via-f').hidden = !viaBox.checked; if (viaBox.checked) back.querySelector('#fc-via-no').focus(); };
+  const viaPayload = () => {
+    if (!viaBox?.checked) return undefined;
+    const no = back.querySelector('#fc-via-no').value.trim();
+    if (via && no === via.number) return { kind: via.kind, id: via.id, number: via.number };
+    return no ? { kind: 'manual', id: no, number: no } : { kind: 'manual', id: '?', number: '' };
+  };
   back.querySelector('#fc-form').onsubmit = async (e) => {
     e.preventDefault();
     const btn = back.querySelector('button[type="submit"]');
     btn.disabled = true;
     try {
-      await api(`/followups/${encodeURIComponent(x.id)}/close`, { method: 'POST', body: { outcome, reason: back.querySelector('#fc-reason')?.value, versionId: back.querySelector('#fc-version')?.value, note: back.querySelector('#fc-note').value } });
+      await api(`/followups/${encodeURIComponent(x.id)}/close`, { method: 'POST', body: { outcome, reason: back.querySelector('#fc-reason')?.value, versionId: back.querySelector('#fc-version')?.value, viaOrder: viaPayload(), note: back.querySelector('#fc-note').value } });
       close(); toast(won ? `Angebot ${x.number} gewonnen 🎉` : `Angebot ${x.number} als verloren markiert`);
       fuState.open = null; renderFollowUps({ keepScroll: true });
     } catch (ex) { btn.disabled = false; const el = back.querySelector('#fc-error'); el.textContent = ex.message; el.hidden = false; }

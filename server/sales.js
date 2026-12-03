@@ -5,14 +5,15 @@
 import { config } from './config.js';
 import { request, unwrap } from './weclapp.js';
 import { activeContracts, contractsOfParty } from './contracts.js';
-import { groupVersions } from './quotation-versions.js';
+import { groupVersions, OPEN_QUOTATION } from './quotation-versions.js';
+import { acceptedViaExistingOrder } from './followup.js';
 
 const get = (token, path, query) => request(token, 'GET', path, { query }).then(unwrap);
 const n = (v) => (v == null || v === '' ? 0 : Number(v) || 0);
 const sum = (rows, f) => rows.reduce((s, r) => s + n(typeof f === 'function' ? f(r) : r[f]), 0);
 const monthStart = (d = new Date()) => new Date(d.getFullYear(), d.getMonth(), 1).getTime();
 
-export const OPEN_QUOTATION = ['OPEN', 'ENTRY_COMPLETED', 'INQUIRED'];
+export { OPEN_QUOTATION };
 const OPEN_ORDER = ['ORDER_ENTRY_IN_PROGRESS', 'ORDER_CONFIRMATION_PRINTED'];
 const INTERVAL_PER_MONTH = { DAILY: 30, WEEKLY: 52 / 12, MONTHLY: 1, QUARTER: 1 / 3, HALF_YEARLY: 1 / 6, YEARLY: 1 / 12, TWO_YEARLY: 1 / 24, THREE_YEARLY: 1 / 36, FOUR_YEARLY: 1 / 48, FIVE_YEARLY: 1 / 60 };
 
@@ -175,7 +176,13 @@ export async function dashboard(token, { userId }) {
     };
   } else out.quotations = quotations;
 
-  out.accepted = Array.isArray(accepted) ? { count: accepted.length, net: sum(accepted, 'netAmount') } : accepted;
+  // Angebote, die nachträglich auf "angenommen" gesetzt wurden, weil der Kunde schon über einen
+  // freien Auftrag / eine Rechnung beauftragt hat, zählen nicht als Abschluss dieses Monats
+  if (Array.isArray(accepted)) {
+    const late = acceptedViaExistingOrder();
+    const real = accepted.filter((q) => !late.has(String(q.id)));
+    out.accepted = { count: real.length, net: sum(real, 'netAmount'), lateCount: accepted.length - real.length };
+  } else out.accepted = accepted;
   out.orders = Array.isArray(orders) ? { count: orders.length, net: sum(orders, 'netAmount') } : orders;
 
   if (Array.isArray(intake)) {

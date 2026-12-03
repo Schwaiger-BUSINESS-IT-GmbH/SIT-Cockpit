@@ -1,5 +1,6 @@
 // Angebotsversionen: mehrere weclapp-Angebote mit gleicher Nummer (Versionsfeld) oder
 // Nummernanhang ("24100-2", "24100/2", "24100 V2") gehören zu einem Angebot.
+export const OPEN_QUOTATION = ['OPEN', 'ENTRY_COMPLETED', 'INQUIRED'];
 const n = (v) => (v == null || v === '' ? 0 : Number(v) || 0);
 
 /** Angebotsnummer ohne Versionsanhang: "24100-2", "24100/2", "24100 V2", "AN-24100.3" -> Basis */

@@ -22,6 +22,7 @@ Live: https://cockpit.schwaiger-it.at · Stand: 03.12.2026
 
 | Datum | Änderung |
 |---|---|
+| 04.12.2026 | Angebote: „vermutlich schon beauftragt“ (freier Auftrag oder Rechnung beim selben Kunden, Betrag ± 15 %), Gewonnen ohne neuen Auftrag, zählt nicht als Abschluss des Monats; Gewonnen/Verloren funktioniert jetzt auch bei alten weclapp-Angeboten (Fehler „non legacy quotations“) |
 | 04.12.2026 | Link „In weclapp öffnen“ auf die neue weclapp-Oberfläche umgestellt (`/app/quotation/<id>`) |
 | 03.12.2026 | Angebote: mehrere Versionen eines Angebots als eine Zeile, Button „In weclapp öffnen“, Angebote und Angebotsboard als Unterpunkte von Vertrieb |
 | 03.12.2026 | Neue Seite **Angebote**: Wiedervorlage aller offenen weclapp-Angebote, Notizen, Chance, gewonnen/verloren schreibt nach weclapp |
@@ -38,7 +39,8 @@ Live: https://cockpit.schwaiger-it.at · Stand: 03.12.2026
 
 ### Bei euch zu erledigen
 - [ ] **Angebote mit echten Daten prüfen**: Liste ansehen, beim ersten „Verloren“ in weclapp kontrollieren, ob das Angebot auf „abgelehnt“ steht.
-- [ ] **Link „In weclapp öffnen“ nochmals prüfen** (Format am 04.12. auf `…/app/quotation/<id>` umgestellt).
+- [ ] **Offene Altangebote abarbeiten**: Vertrieb › Angebote › „Schon beauftragt?“ durchgehen und passende als gewonnen markieren.
+- [ ] **Links zu Auftrag/Rechnung** im Hinweis „vermutlich schon beauftragt“ prüfen (Format `…/app/salesOrder/<id>` bzw. `…/app/salesInvoice/<id>` angenommen, nicht bestätigt).
 - [ ] **Versionen prüfen**: Werden mehrere Versionen eines Angebots als eine Zeile gezeigt?
 - [ ] **Im Echtbetrieb noch nicht angesehen**: Meldungen pausieren, Security-Tickets an echte weclapp-Kunden, SIT-Time-Einbettung mit Microsoft-Anmeldung.
 - [ ] **Einkaufspreise an den weclapp-Artikeln pflegen**, sonst ist die Rentabilität der Wartungsverträge unvollständig.
