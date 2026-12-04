@@ -163,3 +163,17 @@ test('Angebot mit Auftrag (teilweise übernommen) zählt nicht als offen', async
   assert.ok(fu.acceptedViaExistingOrder().has(x.quotationId));
   assert.equal((await fu.followUpList(TOKEN, {})).totals.withOrder, 0);
 });
+
+test('Ältere Version bleibt in weclapp offen, neue ist angenommen -> nicht offen', async () => {
+  const o = (x) => ({ customerId: '7', quotationNumber: '1176', quotationDate: 10, status: 'OPEN', ...x });
+  assert.ok(fu.settledGroupIds([o({ quotationVersion: 1 })], [o({ quotationVersion: 2, status: 'ACCEPTED' })], 'quotationVersion').size === 1);
+  assert.ok(fu.settledGroupIds([o({ quotationVersion: 2 })], [o({ quotationVersion: 1, status: 'ACCEPTED' })], 'quotationVersion').size === 1);
+  // ältere abgelehnte Version, neue offen -> bleibt offen
+  assert.equal(fu.settledGroupIds([o({ quotationVersion: 2 })], [o({ quotationVersion: 1, status: 'REJECTED' })], 'quotationVersion').size, 0);
+  // neuere abgelehnte Version -> erledigt
+  assert.equal(fu.settledGroupIds([o({ quotationVersion: 1 })], [o({ quotationVersion: 2, status: 'REJECTED' })], 'quotationVersion').size, 1);
+  // anderer Kunde / andere Nummer zählt nicht
+  assert.equal(fu.settledGroupIds([o({})], [o({ customerId: '8', status: 'ACCEPTED' }), o({ quotationNumber: '1177', status: 'ACCEPTED' })], null).size, 0);
+  const d = await fu.followUpList(TOKEN, {});
+  assert.ok(![...d.items, ...d.withOrder].some((x) => x.customerId === '507'));
+});

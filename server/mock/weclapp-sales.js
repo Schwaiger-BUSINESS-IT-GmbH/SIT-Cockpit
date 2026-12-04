@@ -80,6 +80,10 @@ export function registerSales(r, { applyFilters, parties, tickets, timeRecords, 
   // teilweise übernommen: Auftrag aus dem Angebot, Angebot steht in weclapp aber noch auf "offen"
   addQuotation('502', 90, 'OPEN', [['800', 3], ['805', 1]]);
   const qPart = quotations[quotations.length - 1];
+  // ältere Version bleibt in weclapp "offen", obwohl die neue Version angenommen ist
+  const qAcc = quotations.find((q) => q.customerId === '507' && q.status === 'ACCEPTED');
+  qAcc.quotationVersion = 2;
+  addQuotation('507', 7, 'OPEN', [['800', 7], ['801', 10]], { number: qAcc.quotationNumber, version: 1 });
   salesOrders.push({ id: '4901', orderNumber: '1106', customerId: qPart.customerId, orderDate: ago(30), netAmount: (Number(qPart.netAmount) * 0.6).toFixed(2), status: 'ORDER_CONFIRMATION_PRINTED', invoiced: false, quotationId: qPart.id });
 
   // ---------- Finanzdaten (Demo) ----------

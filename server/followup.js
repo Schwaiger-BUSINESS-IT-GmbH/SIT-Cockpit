@@ -98,6 +98,48 @@ function recordOf(store, g) {
   return old || null;
 }
 
+// ---------------------------------------------------------------- andere Version erledigt?
+/**
+ * Gruppen, die in weclapp schon erledigt sind, obwohl eine Version noch "offen" ist: weclapp lässt
+ * ältere Versionen beim Annehmen der neuen Version auf "offen" stehen. Erledigt, wenn eine andere
+ * Version angenommen ist oder eine abgelehnte/stornierte Version neuer ist als alle offenen.
+ * rein + testbar: open/closed = Angebote wie aus weclapp
+ */
+export function settledGroupIds(open, closed, field) {
+  const newest = {};
+  for (const g of groupVersions(open, field)) newest[g.id] = g.versions[0];
+  const done = new Set();
+  for (const c of closed) {
+    const id = groupId(c.customerId, c.quotationNumber);
+    const o = newest[id];
+    if (!o) continue;
+    const newer = versionNo(c, field) > versionNo(o, field) || (versionNo(c, field) === versionNo(o, field) && n(c.quotationDate) > n(o.quotationDate));
+    if (c.status === 'ACCEPTED' || newer) done.add(id);
+  }
+  return done;
+}
+
+async function settledGroups(token, rows, field) {
+  const customers = [...new Set(rows.map((q) => String(q.customerId || '')).filter(Boolean))];
+  if (!customers.length) return new Set();
+  const from = Math.min(...rows.map((q) => n(q.quotationDate) || Infinity));
+  const closed = [];
+  for (let i = 0; i < customers.length; i += 100) {
+    closed.push(...await get(token, '/quotation', {
+      'customerId-in': JSON.stringify(customers.slice(i, i + 100)), 'status-in': JSON.stringify(['ACCEPTED', 'REJECTED', 'CANCELLED']),
+      ...(Number.isFinite(from) ? { 'quotationDate-ge': from - 365 * D } : {}),
+      properties: ['id', 'quotationNumber', 'customerId', 'quotationDate', 'status', field].filter(Boolean).join(','), pageSize: 1000,
+    }));
+  }
+  return settledGroupIds(rows, closed, field);
+}
+
+/** offene Angebote ohne die, deren andere Version in weclapp schon erledigt ist (Fehler -> alle) */
+export async function withoutSettled(token, rows, field) {
+  const done = await settledGroups(token, rows, field).catch(() => new Set());
+  return rows.filter((q) => !done.has(groupId(q.customerId, q.quotationNumber)));
+}
+
 // ---------------------------------------------------------------- Auftrag aus dem Angebot
 /**
  * Aufträge, die aus einem Angebot entstanden sind (salesOrder.quotationId). weclapp lässt das
@@ -129,7 +171,8 @@ export function acceptedViaExistingOrder() {
 
 /** Liste für die Seite "Angebote" (+ Zusammenfassung für Startseite und Menü) */
 export async function followUpList(token, { userId, now = Date.now() } = {}) {
-  const { rows, field } = await openQuotations(token);
+  const { rows: raw, field } = await openQuotations(token);
+  const rows = await withoutSettled(token, raw, field);
   const [names, users] = await Promise.all([
     partyNames(token, rows.map((q) => q.customerId)),
     userNames(token, rows.map((q) => q.responsibleUserId).filter(Boolean)),

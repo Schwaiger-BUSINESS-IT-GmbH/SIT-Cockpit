@@ -6,7 +6,7 @@ import { config } from './config.js';
 import { request, unwrap } from './weclapp.js';
 import { activeContracts, contractsOfParty } from './contracts.js';
 import { groupVersions, OPEN_QUOTATION } from './quotation-versions.js';
-import { acceptedViaExistingOrder, ordersFromQuotations } from './followup.js';
+import { acceptedViaExistingOrder, ordersFromQuotations, withoutSettled } from './followup.js';
 
 const get = (token, path, query) => request(token, 'GET', path, { query }).then(unwrap);
 const n = (v) => (v == null || v === '' ? 0 : Number(v) || 0);
@@ -158,6 +158,8 @@ export async function dashboard(token, { userId }) {
   if (Array.isArray(quotations)) {
     // mehrere Versionen eines Angebots nur einmal zählen (neueste Version)
     // Angebote, aus denen schon ein Auftrag entstanden ist (z. B. teilweise übernommen), sind nicht offen
+    // ältere Versionen, deren neue Version schon angenommen ist, sind nicht offen
+    quotations = await withoutSettled(token, quotations, null);
     const linked = await ordersFromQuotations(token, quotations.map((q) => q.id)).catch(() => ({}));
     const groups = groupVersions(quotations, null).filter((g) => !g.versions.some((v) => linked[String(v.id)]));
     const all = groups.flatMap((g) => g.versions);
