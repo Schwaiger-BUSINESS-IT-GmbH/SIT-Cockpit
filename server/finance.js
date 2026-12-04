@@ -9,6 +9,7 @@
 import { request, unwrap } from './weclapp.js';
 import { monthlyValue } from './sales.js';
 import { activeContracts } from './contracts.js';
+import { config } from './config.js';
 
 const get = (token, p, query) => request(token, 'GET', p, { query }).then(unwrap);
 const n = (v) => (v == null || v === '' ? 0 : Number(v) || 0);
@@ -16,6 +17,17 @@ const r2 = (x) => Math.round(x * 100) / 100;
 const D = 864e5;
 const section = (p) => p.catch((e) => ({ error: e.status === 403 ? 'Keine Berechtigung in weclapp' : e.message }));
 const ok = (x) => x && !x.error;
+// Eingangsrechnungen, die so lange überfällig sind, sind meist schon bezahlt (nur in weclapp nicht abgeglichen)
+const STALE_DAYS = 90;
+
+/** Link auf einen Beleg in der neuen weclapp-Oberfläche, z. B. https://sit01.weclapp.com/app/salesInvoice/123 */
+export function docUrl(type, id) {
+  const t = config.weclappDocUrl;
+  let origin = '';
+  try { origin = new URL(config.weclappWebUrl).origin; } catch { /* kein Mandant */ }
+  if (!t || !id || (t.includes('{origin}') && !origin)) return null;
+  return t.replace('{origin}', origin).replace('{type}', type).replace('{id}', encodeURIComponent(id));
+}
 
 async function all(token, path, query, max = 20) {
   const out = [];
@@ -114,12 +126,16 @@ export async function financeDashboard(token, now = Date.now()) {
   // ---------- Forderungen ----------
   if (ok(receivables)) {
     const open = receivables.filter((r) => r.paymentStatus !== 'PAID' && r.paymentStatus !== 'NO_OPEN_ITEM')
-      .map((r) => ({ id: r.id, number: r.invoiceNumber, customer: names[r.customerId] || '', customerId: r.customerId, due: n(r.dueDate) || n(r.invoiceDate), amount: r2(n(r.grossAmount) * sign(r.salesInvoiceType)) }));
-    const buckets = [['nicht fällig', -Infinity, 0], ['1–30 Tage', 1, 30], ['31–60 Tage', 31, 60], ['61–90 Tage', 61, 90], ['über 90 Tage', 91, Infinity]]
-      .map(([label, from, to]) => {
-        const rows = open.filter((r) => { const d = Math.floor((now - r.due) / D); return d >= from && d <= to; });
-        return { label, count: rows.length, amount: r2(rows.reduce((s, r) => s + r.amount, 0)) };
+      .map((r) => {
+        const due = n(r.dueDate) || n(r.invoiceDate);
+        return { id: String(r.id), number: r.invoiceNumber, customer: names[r.customerId] || '', customerId: r.customerId, date: n(r.invoiceDate) || null, due, days: Math.floor((now - due) / D), amount: r2(n(r.grossAmount) * sign(r.salesInvoiceType)), url: docUrl('salesInvoice', r.id) };
       });
+    const AGES = [['notdue', 'nicht fällig', -Infinity, 0], ['d30', '1–30 Tage', 1, 30], ['d60', '31–60 Tage', 31, 60], ['d90', '61–90 Tage', 61, 90], ['d90plus', 'über 90 Tage', 91, Infinity]];
+    for (const r of open) r.age = AGES.find(([, , from, to]) => r.days >= from && r.days <= to)[0];
+    const buckets = AGES.map(([key, label]) => {
+      const rows = open.filter((r) => r.age === key);
+      return { key, label, count: rows.length, amount: r2(rows.reduce((s, r) => s + r.amount, 0)) };
+    });
     const byCustomer = new Map();
     for (const r of open.filter((x) => x.due < now)) byCustomer.set(r.customer || r.customerId, r2((byCustomer.get(r.customer || r.customerId) || 0) + r.amount));
     out.receivables = {
@@ -127,19 +143,30 @@ export async function financeDashboard(token, now = Date.now()) {
       overdue: r2(open.filter((r) => r.due < now).reduce((s, r) => s + r.amount, 0)),
       buckets,
       topDebtors: [...byCustomer].map(([customer, amount]) => ({ customer, amount })).sort((a, b) => b.amount - a.amount).slice(0, 5),
-      list: open.filter((r) => r.due < now).map((r) => ({ ...r, days: Math.floor((now - r.due) / D) })).sort((a, b) => b.days - a.days).slice(0, 15),
+      overdueCount: open.filter((r) => r.due < now).length,
+      // alle offenen, älteste zuerst – gefiltert wird im Browser nach Alter
+      list: open.sort((a, b) => b.days - a.days).slice(0, 1000),
     };
   } else out.receivables = receivables;
 
   // ---------- Verbindlichkeiten ----------
   if (ok(payables)) {
-    const open = payables.map((p) => ({ id: p.id, number: p.invoiceNumber || p.internalInvoiceNumber, supplier: names[p.supplierId] || '', due: n(p.dueDate) || n(p.invoiceDate), amount: r2(n(p.grossAmount) * sign(p.purchaseInvoiceType)), blocked: !!p.paymentBlock }));
-    const within = (days) => r2(open.filter((p) => p.due >= now && p.due <= now + days * D).reduce((s, p) => s + p.amount, 0));
+    const open = payables.map((p) => {
+      const due = n(p.dueDate) || n(p.invoiceDate);
+      return { id: String(p.id), number: p.invoiceNumber || p.internalInvoiceNumber, supplier: names[p.supplierId] || '', date: n(p.invoiceDate) || null, due, days: Math.floor((due - now) / D), amount: r2(n(p.grossAmount) * sign(p.purchaseInvoiceType)), blocked: !!p.paymentBlock, paymentStatus: p.paymentStatus || '', status: p.status || '', url: docUrl('purchaseInvoice', p.id) };
+    });
+    const sum = (rows) => r2(rows.reduce((s, p) => s + p.amount, 0));
+    const within = (days) => sum(open.filter((p) => p.due >= now && p.due <= now + days * D));
+    const stale = open.filter((p) => p.days < -STALE_DAYS);
+    const byStatus = {};
+    for (const p of open) { const k = p.paymentStatus || '–'; byStatus[k] = byStatus[k] || { count: 0, amount: 0 }; byStatus[k].count++; byStatus[k].amount = r2(byStatus[k].amount + p.amount); }
     out.payables = {
-      total: r2(open.reduce((s, p) => s + p.amount, 0)), count: open.length,
-      overdue: r2(open.filter((p) => p.due < now).reduce((s, p) => s + p.amount, 0)),
+      total: sum(open), count: open.length,
+      overdue: sum(open.filter((p) => p.due < now)), overdueCount: open.filter((p) => p.due < now).length,
       due7: within(7), due30: within(30), blocked: open.filter((p) => p.blocked).length,
-      list: open.sort((a, b) => a.due - b.due).slice(0, 15).map((p) => ({ ...p, days: Math.floor((p.due - now) / D) })),
+      stale: { count: stale.length, amount: sum(stale), days: STALE_DAYS },
+      byStatus,
+      list: open.sort((a, b) => a.due - b.due).slice(0, 1000),
     };
   } else out.payables = payables;
 
@@ -200,10 +227,18 @@ export async function financeDashboard(token, now = Date.now()) {
     const pay = ok(payables) ? payables : [];
     const forecast = [30, 60, 90].map((days) => {
       const until = now + days * D;
-      // eingehend: fällig bis dahin, aber nicht länger als 90 Tage überfällig (die sind unsicher)
-      const inflow = r2(allOpen.filter((r) => { const due = n(r.dueDate) || n(r.invoiceDate); return due <= until && now - due <= 90 * D; }).reduce((s, r) => s + n(r.grossAmount) * sign(r.salesInvoiceType), 0));
-      const outflow = r2(pay.filter((p) => (n(p.dueDate) || n(p.invoiceDate)) <= until).reduce((s, p) => s + n(p.grossAmount) * sign(p.purchaseInvoiceType), 0));
-      return { days, inflow, outflow, balance: r2(out.bank.balance + inflow - outflow) };
+      // nur fällig bis dahin und höchstens 90 Tage überfällig – ältere Posten sind unsicher bzw. vermutlich schon bezahlt
+      const inWindow = (due) => due <= until && now - due <= STALE_DAYS * D;
+      const recvRows = allOpen.filter((r) => r.paymentStatus !== 'PAID' && r.paymentStatus !== 'NO_OPEN_ITEM' && inWindow(n(r.dueDate) || n(r.invoiceDate)));
+      const payRows = pay.filter((p) => inWindow(n(p.dueDate) || n(p.invoiceDate)));
+      const sumR = (rows, type) => r2(rows.reduce((s, r) => s + n(r.grossAmount) * sign(r[type]), 0));
+      const overdue = (rows) => rows.filter((r) => (n(r.dueDate) || n(r.invoiceDate)) < now);
+      const inflow = sumR(recvRows, 'salesInvoiceType');
+      const outflow = sumR(payRows, 'purchaseInvoiceType');
+      return {
+        days, inflow, outflow, balance: r2(out.bank.balance + inflow - outflow),
+        inflowOverdue: sumR(overdue(recvRows), 'salesInvoiceType'), outflowOverdue: sumR(overdue(payRows), 'purchaseInvoiceType'),
+      };
     });
     out.forecast = forecast;
     void recv;
@@ -211,6 +246,7 @@ export async function financeDashboard(token, now = Date.now()) {
 
   out.notes.push('Offene Rechnungen werden mit dem vollen Rechnungsbetrag gerechnet (Teilzahlungen führt weclapp nicht je Rechnung).');
   out.notes.push('USt-Zahllast ist eine Näherung aus Ausgangs- minus Eingangsrechnungen nach Rechnungsdatum – keine UVA.');
-  out.notes.push('Liquiditätsvorschau: Kontostand + fällige Forderungen (max. 90 Tage überfällig) − fällige Eingangsrechnungen. Wiederkehrende Kosten ohne Rechnung (Gehälter, Miete) sind nicht enthalten.');
+  out.notes.push(`Liquiditätsvorschau: Kontostand heute + offene Ausgangsrechnungen, die bis dahin fällig sind − offene Eingangsrechnungen, die bis dahin fällig sind. Bereits überfällige Rechnungen zählen mit, solange sie höchstens ${STALE_DAYS} Tage überfällig sind. Noch nicht geschriebene Rechnungen (z. B. Wartungsverträge) und Kosten ohne Eingangsrechnung (Gehälter, Miete, Steuern) sind nicht enthalten.`);
+  out.notes.push(`Eingangsrechnungen gelten als offen, solange weclapp sie nicht als bezahlt kennt (Zahlungsstatus offen oder unbekannt). Was über ${STALE_DAYS} Tage überfällig ist, ist meist schon bezahlt, aber in weclapp nicht abgeglichen – diese Posten fehlen in der Vorschau.`);
   return out;
 }

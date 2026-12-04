@@ -22,6 +22,7 @@ Live: https://cockpit.schwaiger-it.at · Stand: 03.12.2026
 
 | Datum | Änderung |
 |---|---|
+| 04.12.2026 | Finanzen: offene Forderungen nach Alter filtern (auch per Klick auf die Balken), Eingangsrechnungen nach Fälligkeit; Rechnungsnummern öffnen die Rechnung in weclapp. Eingangsrechnungen, die über 90 Tage überfällig sind (meist bezahlt, aber in weclapp nicht abgeglichen), zählen nicht mehr in die Liquiditätsvorschau und werden eigens ausgewiesen; Vorschau zeigt, wie viel davon schon überfällig ist |
 | 04.12.2026 | Neue Angebote (letzte 3 Tage) erscheinen auch unter „Fällig“ mit Schild „neu“ – vorher nur unter „Alle“, weil die erste Wiedervorlage erst nach 7 Tagen kommt |
 | 04.12.2026 | Ältere Angebotsversionen, die in weclapp auf „offen“ stehen bleiben, obwohl die neue Version angenommen ist, zählen nicht mehr als offen (Angebote und Vertrieb) |
 | 04.12.2026 | Angebote, aus denen schon ein Auftrag entstanden ist (z. B. teilweise übernommen), zählen nicht mehr als offen – eigene Ansicht „Mit Auftrag“, mit einem Klick in weclapp auf „angenommen“ setzen; gilt auch für die Kennzahl unter Vertrieb |
@@ -45,6 +46,7 @@ Live: https://cockpit.schwaiger-it.at · Stand: 03.12.2026
 - [ ] **Angebote mit echten Daten prüfen**: Liste ansehen, beim ersten „Verloren“ in weclapp kontrollieren, ob das Angebot auf „abgelehnt“ steht.
 - [ ] **Offene Altangebote abarbeiten**: schon beauftragte als gewonnen markieren (Häkchen „schon über anderen Auftrag/Rechnung beauftragt“) und in weclapp kontrollieren, ob sie auf „angenommen“ stehen.
 - [ ] **„Mit Auftrag“ abarbeiten**: Vertrieb › Angebote › „Mit Auftrag“ – Angebote mit Auftrag auf „angenommen“ setzen; Link zum Auftrag (`…/app/salesOrder/<id>`) prüfen.
+- [ ] **Offene Eingangsrechnungen in weclapp abgleichen**: Finanzen › Offene Eingangsrechnungen › „älter als 90 Tage“ – bezahlte in weclapp als bezahlt markieren. Rechnungslink (`…/app/purchaseInvoice/<id>`) prüfen.
 - [ ] **Versionen prüfen**: Werden mehrere Versionen eines Angebots als eine Zeile gezeigt?
 - [ ] **Im Echtbetrieb noch nicht angesehen**: Meldungen pausieren, Security-Tickets an echte weclapp-Kunden, SIT-Time-Einbettung mit Microsoft-Anmeldung.
 - [ ] **Einkaufspreise an den weclapp-Artikeln pflegen**, sonst ist die Rentabilität der Wartungsverträge unvollständig.

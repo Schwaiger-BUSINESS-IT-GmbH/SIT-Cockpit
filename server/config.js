@@ -25,6 +25,8 @@ export const config = {
   // Link auf ein Angebot in weclapp (neue Oberfläche: https://<mandant>.weclapp.com/app/quotation/<id>);
   // {origin} = https://<mandant>.weclapp.com, {web} = weclappWebUrl, {id} = interne ID, {number} = Angebotsnummer
   weclappQuotationUrl: process.env.WECLAPP_QUOTATION_URL || '{origin}/app/quotation/{id}',
+  // Link auf Rechnungen in weclapp; {type} = salesInvoice | purchaseInvoice
+  weclappDocUrl: process.env.WECLAPP_DOC_URL || '{origin}/app/{type}/{id}',
   // ---------- SIT-Time (eigene App, wird unter #/zeiten eingebettet) ----------
   timeUrl: (process.env.TIME_URL || (demo ? 'http://localhost:3100' : 'https://time.schwaiger-it.at')).replace(/\/+$/, ''),
   // ---------- Atera ----------

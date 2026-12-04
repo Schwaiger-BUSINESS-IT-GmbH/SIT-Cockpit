@@ -462,3 +462,12 @@ a.kpi-link .sub { color: var(--link); }
 .fu-order { margin: 0 0 14px; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
 .fu-order a { color: inherit; font-weight: 600; }
 .fu-chance.new { color: var(--ok); background: var(--ok-bg); border-color: var(--ok-bd); }
+button.ag-row { border: 0; background: transparent; font: inherit; color: inherit; text-align: left; padding: 3px 4px; margin: 0 -4px; border-radius: 4px; cursor: pointer; }
+button.ag-row:hover { background: var(--surface-2, rgba(0,0,0,.04)); }
+button.ag-row[aria-pressed="true"] { background: var(--surface-2, rgba(0,0,0,.06)); font-weight: 600; }
+.fin-seg { flex-wrap: wrap; }
+.fin-seg button { min-height: 32px; padding: 0 10px; font-size: 13px; }
+.fin-list { max-height: 520px; overflow: auto; margin-top: 8px; }
+.fin-list a { color: inherit; font-weight: 600; text-decoration: none; }
+.fin-list a:hover { text-decoration: underline; }
+.fin-list a { white-space: nowrap; }

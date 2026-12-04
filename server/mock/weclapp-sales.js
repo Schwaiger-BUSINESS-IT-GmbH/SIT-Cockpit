@@ -120,6 +120,10 @@ export function registerSales(r, { applyFilters, parties, tickets, timeRecords, 
   [[-8, 1840.5, '601', false], [-2, 612.0, '603', false], [3, 4890.0, '602', false], [9, 1290.0, '604', true], [25, 2100.0, '605', false]].forEach(([inDays, gross, supplierId, block], i) => purchaseInvoices.push({
     id: `po${i}`, invoiceNumber: `ER-O${i}`, internalInvoiceNumber: String(79000 + i), supplierId, invoiceDate: now - 20 * D, dueDate: now + inDays * D,
     netAmount: (gross / 1.2).toFixed(2), vatAmount: (gross - gross / 1.2).toFixed(2), grossAmount: gross.toFixed(2), paymentStatus: 'OPEN', status: 'OPEN_ITEM_CREATED', purchaseInvoiceType: 'STANDARD_INVOICE', paymentBlock: block }));
+  // längst bezahlt, aber in weclapp nie abgeglichen (Zahlungsstatus offen/unbekannt)
+  [[-200, 3480.0, '602', 'OPEN'], [-140, 960.0, '604', 'UNKNOWN']].forEach(([inDays, gross, supplierId, paymentStatus], i) => purchaseInvoices.push({
+    id: `ps${i}`, invoiceNumber: `ER-S${i}`, internalInvoiceNumber: String(78000 + i), supplierId, invoiceDate: now + (inDays - 14) * D, dueDate: now + inDays * D,
+    netAmount: (gross / 1.2).toFixed(2), vatAmount: (gross - gross / 1.2).toFixed(2), grossAmount: gross.toFixed(2), paymentStatus, status: 'OPEN_ITEM_CREATED', purchaseInvoiceType: 'STANDARD_INVOICE', paymentBlock: false }));
 
   const bankAccounts = [
     { id: 'b1', creditInstitute: 'Raiffeisenbank Oberösterreich', accountHolder: 'Schwaiger BUSINESS IT GmbH', iban: 'AT611904300234573201', balance: '48230.55', currencyId: '1', lastDownload: now - 6 * 3600e3, connectionFailure: false, creditLine: '20000', primary: true, active: true, autoSync: true },

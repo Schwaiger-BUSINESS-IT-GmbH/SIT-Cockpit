@@ -201,7 +201,7 @@ async function renderStart() {
   const nbb = $('#nav-backups');
   if (nbb && bk) { nbb.hidden = !bkFailed.length; nbb.textContent = bkFailed.length || ''; }
   for (const x of hi.filter((x) => !x.weclapp?.quotationNumber).slice(0, 3)) items.push({ sev: 'neutral', tag: 'Auftrag', text: `${x.customer.company || x.customer.name}: unterschrieben, aber noch nicht in weclapp`, href: '#/vertrieb' });
-  if (f && !f.receivables?.error) for (const i of f.receivables.list.slice(0, 3)) items.push({ sev: 'neutral', tag: 'Rechnung', text: `${i.number} ${i.customer}: ${eur(i.amount)} seit ${i.days} Tagen fällig`, href: '#/finanzen' });
+  if (f && !f.receivables?.error) for (const i of f.receivables.list.filter((x) => x.days > 0).slice(0, 3)) items.push({ sev: 'neutral', tag: 'Rechnung', text: `${i.number} ${i.customer}: ${eur(i.amount)} seit ${i.days} Tagen fällig`, href: '#/finanzen' });
   if (fu) {
     setFollowBadge(fu.totals);
     const me = String(state.me?.user?.id || '');
@@ -738,6 +738,10 @@ function pairChart(months, label) {
     <div class="pc-bars"><i class="prev" style="height:${Math.max(0, (m.previous / max) * 100)}%"></i><i class="cur" style="height:${Math.max(0, (m.current / max) * 100)}%"></i></div><span>${esc(m.month)}</span></div>`).join('')}</div>
     <div class="pc-legend"><span><i class="cur"></i>${new Date().getFullYear()}</span><span><i class="prev"></i>${new Date().getFullYear() - 1}</span></div>`;
 }
+// Filter der Finanzseite (Forderungen nach Alter, Eingangsrechnungen nach Fälligkeit)
+const finState = { age: 'overdue', pay: 'overdue' };
+const docLink = (x) => (x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener" title="In weclapp öffnen">${esc(x.number || '–')} ↗</a>` : esc(x.number || ''));
+const PAY_STATUS = { OPEN: 'offen', UNKNOWN: 'unbekannt' };
 const pct = (a, b) => (b ? `${a >= b ? '+' : '−'}${Math.abs(Math.round(((a - b) / Math.abs(b)) * 100))} % zum Vorjahr` : 'kein Vorjahreswert');
 
 async function renderFinance() {
@@ -779,10 +783,10 @@ async function renderFinance() {
         <table style="margin-top:12px"><tbody>${b.accounts.map((a) => `<tr><td class="wrap"><b>${esc(a.name)}</b> <span class="muted small">${esc(a.iban)}</span>${a.failure ? ' <span class="chip neutral">Verbindungsfehler</span>' : ''}<div class="muted small">Sync ${a.lastSync ? dateTime(a.lastSync) : '–'}</div></td><td class="num">${eur(a.balance)}</td></tr>`).join('')}</tbody></table>`}
       </div>
       <div class="card"><div class="card-head"><h2>Liquiditätsvorschau</h2><span class="muted small">ohne Gehälter, Miete u. ä.</span></div>
-        ${f.forecast ? `<table><thead><tr><th>Zeitraum</th><th class="num">Eingänge</th><th class="num">Ausgänge</th><th class="num">Kontostand</th></tr></thead><tbody>${f.forecast.map((x) => `<tr><td>in ${x.days} Tagen</td><td class="num">+${eur0(x.inflow)}</td><td class="num">−${eur0(x.outflow)}</td><td class="num"><b>${eur0(x.balance)}</b></td></tr>`).join('')}</tbody></table>
-        <p class="muted small">Kontostand heute + fällige Forderungen (bis 90 Tage überfällig) − fällige Eingangsrechnungen.</p>` : '<p class="empty">Vorschau braucht Bank, Forderungen und Eingangsrechnungen.</p>'}
+        ${f.forecast ? `<table><thead><tr><th>Zeitraum</th><th class="num">Eingänge</th><th class="num">Ausgänge</th><th class="num">Kontostand</th></tr></thead><tbody>${f.forecast.map((x) => `<tr><td>in ${x.days} Tagen</td><td class="num">+${eur0(x.inflow)}${x.inflowOverdue ? `<div class="muted small">davon überfällig ${eur0(x.inflowOverdue)}</div>` : ''}</td><td class="num">−${eur0(x.outflow)}${x.outflowOverdue ? `<div class="muted small">davon überfällig ${eur0(x.outflowOverdue)}</div>` : ''}</td><td class="num"><b>${eur0(x.balance)}</b></td></tr>`).join('')}</tbody></table>
+        <p class="muted small">Kontostand heute (${v(b, (x) => eur0(x.balance))}) + offene Ausgangsrechnungen − offene Eingangsrechnungen, jeweils fällig bis zum Zeitpunkt. Überfälliges zählt nur bis ${p?.stale?.days || 90} Tage. Nicht enthalten: noch nicht geschriebene Rechnungen (z. B. Wartungsverträge), Gehälter, Miete, Steuern.${!err(p) && p.stale?.count ? ` ${plural(p.stale.count, 'Eingangsrechnung', 'Eingangsrechnungen')} über ${eur0(p.stale.amount)} sind länger überfällig und nicht eingerechnet.` : ''}</p>` : '<p class="empty">Vorschau braucht Bank, Forderungen und Eingangsrechnungen.</p>'}
         <h3 style="margin-top:16px">Forderungen nach Alter</h3>
-        ${err(r) ? `<p class="empty">${esc(r.error)}</p>` : `<div class="aging">${r.buckets.map((x) => { const max = Math.max(1, ...r.buckets.map((y) => Math.abs(y.amount))); return `<div class="ag-row"><span>${esc(x.label)}</span><span class="ag-bar"><i style="width:${(Math.abs(x.amount) / max) * 100}%"></i></span><span class="num">${eur0(x.amount)}</span></div>`; }).join('')}</div>`}
+        ${err(r) ? `<p class="empty">${esc(r.error)}</p>` : `<div class="aging">${r.buckets.map((x) => { const max = Math.max(1, ...r.buckets.map((y) => Math.abs(y.amount))); return `<button type="button" class="ag-row" data-age="${x.key}" aria-pressed="${finState.age === x.key}" title="Liste unten nach „${esc(x.label)}“ filtern"><span>${esc(x.label)}</span><span class="ag-bar"><i style="width:${(Math.abs(x.amount) / max) * 100}%"></i></span><span class="num">${eur0(x.amount)} <span class="muted small">(${x.count})</span></span></button>`; }).join('')}</div>`}
       </div>
     </div>
     <div class="grid-2" style="margin-top:18px">
@@ -790,15 +794,50 @@ async function renderFinance() {
       <div class="card"><div class="card-head"><h2>Eingangsrechnungen je Monat</h2><span class="muted small">netto</span></div>${err(f.costs) ? `<p class="empty">${esc(f.costs.error)}</p>` : pairChart(f.costs.months, 'Eingangsrechnungen je Monat')}</div>
     </div>
     <div class="grid-2" style="margin-top:18px">
-      <div class="card"><div class="card-head"><h2>Überfällige Forderungen</h2><span class="muted small">brutto</span></div>
-        ${err(r) ? `<p class="empty">${esc(r.error)}</p>` : `${r.topDebtors.length ? `<p class="muted small" style="margin:0 0 8px">Größte Schuldner: ${r.topDebtors.map((x) => `${esc(x.customer)} ${eur0(x.amount)}`).join(' · ')}</p>` : ''}
-        ${r.list.length ? `<div class="table-wrap"><table><thead><tr><th>Nr.</th><th>Kunde</th><th>Fällig seit</th><th class="num">Betrag</th></tr></thead><tbody>${r.list.map((x) => `<tr><td class="muted">${esc(x.number)}</td><td class="wrap">${esc(x.customer)}</td><td>${chip('neutral', `${x.days} Tage`)}</td><td class="num">${eur(x.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Keine überfälligen Forderungen.</p>'}`}
-      </div>
-      <div class="card"><div class="card-head"><h2>Fällige Eingangsrechnungen</h2><span class="muted small">nach Fälligkeit</span></div>
-        ${err(p) ? `<p class="empty">${esc(p.error)}</p>` : p.list.length ? `${p.blocked ? `<p class="muted small" style="margin:0 0 8px">${plural(p.blocked, 'Rechnung mit Zahlungssperre', 'Rechnungen mit Zahlungssperre')}</p>` : ''}<div class="table-wrap"><table><thead><tr><th>Nr.</th><th>Lieferant</th><th>Fällig</th><th class="num">Betrag</th></tr></thead><tbody>${p.list.map((x) => `<tr><td class="muted">${esc(x.number || '')}</td><td class="wrap">${esc(x.supplier)}${x.blocked ? ' <span class="chip neutral">gesperrt</span>' : ''}</td><td>${x.days < 0 ? chip('neutral', `seit ${-x.days} Tagen`) : x.days === 0 ? 'heute' : `in ${x.days} Tagen`}</td><td class="num">${eur(x.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Keine offenen Eingangsrechnungen.</p>'}
-      </div>
+      <div class="card" id="fin-recv"></div>
+      <div class="card" id="fin-pay"></div>
     </div>
     <div class="card" style="margin-top:18px"><h3>Hinweise zur Berechnung</h3><ul class="muted small" style="margin:6px 0 0;padding-left:18px">${f.notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`;
+
+  // Forderungen nach Alter (Filter auch über die Balken oben)
+  const AGE_VIEWS = [['overdue', 'Überfällig'], ...(err(r) ? [] : r.buckets.map((x) => [x.key, x.label])), ['all', 'Alle']];
+  const drawRecv = () => {
+    const el = $('#fin-recv');
+    if (err(r)) { el.innerHTML = `<div class="card-head"><h2>Offene Forderungen</h2></div><p class="empty">${esc(r.error)}</p>`; return; }
+    const rows = r.list.filter((x) => finState.age === 'all' || (finState.age === 'overdue' ? x.days > 0 : x.age === finState.age));
+    el.innerHTML = `<div class="card-head"><h2>Offene Forderungen</h2><span class="muted small">brutto · ${plural(rows.length, 'Rechnung', 'Rechnungen')} · ${eur0(rows.reduce((s, x) => s + x.amount, 0))}</span></div>
+      <div class="seg fin-seg" role="group" aria-label="Alter">${AGE_VIEWS.map(([k, l]) => `<button type="button" data-age="${k}" aria-pressed="${finState.age === k}">${esc(l)}</button>`).join('')}</div>
+      ${finState.age === 'overdue' && r.topDebtors.length ? `<p class="muted small" style="margin:8px 0">Größte Schuldner: ${r.topDebtors.map((x) => `${esc(x.customer)} ${eur0(x.amount)}`).join(' · ')}</p>` : ''}
+      ${rows.length ? `<div class="table-wrap fin-list"><table><thead><tr><th>Nr.</th><th>Kunde</th><th>Fällig</th><th class="num">Betrag</th></tr></thead><tbody>${rows.map((x) => `<tr><td>${docLink(x)}</td><td class="wrap">${esc(x.customer)}</td><td>${x.days > 0 ? chip(x.days > 60 ? 'warning' : 'neutral', `seit ${x.days} Tagen`) : x.days === 0 ? 'heute' : `in ${-x.days} Tagen`}</td><td class="num">${eur(x.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Keine Forderungen in dieser Auswahl.</p>'}`;
+  };
+  const PAY_VIEWS = [['overdue', 'Überfällig'], ['d7', 'nächste 7 Tage'], ['d30', 'nächste 30 Tage'], ['stale', `älter als ${p?.stale?.days || 90} Tage`], ['all', 'Alle']];
+  const drawPay = () => {
+    const el = $('#fin-pay');
+    if (err(p)) { el.innerHTML = `<div class="card-head"><h2>Offene Eingangsrechnungen</h2></div><p class="empty">${esc(p.error)}</p>`; return; }
+    const st = p.stale?.days || 90;
+    const rows = p.list.filter((x) => ({ overdue: x.days < 0, d7: x.days >= 0 && x.days <= 7, d30: x.days >= 0 && x.days <= 30, stale: x.days < -st, all: true })[finState.pay]);
+    const status = Object.entries(p.byStatus || {});
+    el.innerHTML = `<div class="card-head"><h2>Offene Eingangsrechnungen</h2><span class="muted small">brutto · ${plural(rows.length, 'Rechnung', 'Rechnungen')} · ${eur0(rows.reduce((s, x) => s + x.amount, 0))}</span></div>
+      <div class="seg fin-seg" role="group" aria-label="Fälligkeit">${PAY_VIEWS.map(([k, l]) => `<button type="button" data-pay="${k}" aria-pressed="${finState.pay === k}">${esc(l)}</button>`).join('')}</div>
+      ${p.stale?.count ? `<p class="muted small" style="margin:8px 0">${plural(p.stale.count, 'Rechnung ist', 'Rechnungen sind')} länger als ${st} Tage überfällig (${eur0(p.stale.amount)}) – meist schon bezahlt, aber in weclapp nicht als bezahlt abgeglichen. Bitte in weclapp prüfen; in der Vorschau zählen sie nicht.</p>` : ''}
+      ${status.length > 1 || (status[0] && status[0][0] !== 'OPEN') ? `<p class="muted small" style="margin:0 0 8px">Zahlungsstatus in weclapp: ${status.map(([k, x]) => `${esc(PAY_STATUS[k] || k)} ${x.count} (${eur0(x.amount)})`).join(' · ')}</p>` : ''}
+      ${p.blocked ? `<p class="muted small" style="margin:0 0 8px">${plural(p.blocked, 'Rechnung mit Zahlungssperre', 'Rechnungen mit Zahlungssperre')}</p>` : ''}
+      ${rows.length ? `<div class="table-wrap fin-list"><table><thead><tr><th>Nr.</th><th>Lieferant</th><th>Fällig</th><th class="num">Betrag</th></tr></thead><tbody>${rows.map((x) => `<tr><td>${docLink(x)}</td><td class="wrap">${esc(x.supplier)}${x.blocked ? ' <span class="chip neutral">gesperrt</span>' : ''}${x.paymentStatus === 'UNKNOWN' ? ' <span class="chip neutral">Status unbekannt</span>' : ''}</td><td>${x.days < 0 ? chip(x.days < -st ? 'warning' : 'neutral', `seit ${-x.days} Tagen`) : x.days === 0 ? 'heute' : `in ${x.days} Tagen`}</td><td class="num">${eur(x.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Keine Eingangsrechnungen in dieser Auswahl.</p>'}`;
+  };
+  drawRecv(); drawPay();
+  const onFinClick = (e) => {
+    const a = e.target.closest('[data-age]');
+    if (a) {
+      finState.age = finState.age === a.dataset.age && a.classList.contains('ag-row') ? 'overdue' : a.dataset.age;
+      $$('.ag-row', content).forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.age === finState.age)));
+      drawRecv();
+      if (a.classList.contains('ag-row')) $('#fin-recv').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    const pb = e.target.closest('[data-pay]');
+    if (pb) { finState.pay = pb.dataset.pay; drawPay(); }
+  };
+  for (const el of $$('.aging, #fin-recv, #fin-pay', content)) el.addEventListener('click', onFinClick);
 }
 
 // ---------- Finanzen › Wartungsverträge ----------

@@ -59,6 +59,27 @@ test('Kennzahlen: Kontostand, Forderungen, Verbindlichkeiten, Umsatz, Vorschau',
   assert.ok(f.mrr.monthly > 0);
 });
 
+test('Lange überfällige Eingangsrechnungen zählen nicht in die Vorschau', async () => {
+  const f = await fin.financeDashboard('demo-rene');
+  assert.equal(f.payables.stale.count, 2);
+  assert.equal(f.payables.stale.amount, 4440);
+  assert.ok(f.payables.overdue >= 4440); // bleiben aber sichtbar
+  // Vorschau 30 Tage: nur die beiden jüngst überfälligen + die bis dahin fälligen (1840,50 + 612 + 4890 + 1290 + 2100)
+  assert.equal(f.forecast[0].outflow, 10732.5);
+  assert.equal(f.forecast[0].outflowOverdue, 2452.5);
+  assert.equal(f.payables.byStatus.UNKNOWN.count, 1);
+});
+
+test('Forderungen: Altersklasse je Rechnung, alle offenen in der Liste', async () => {
+  const f = await fin.financeDashboard('demo-rene');
+  const r = f.receivables;
+  assert.equal(r.list.length, r.count);
+  assert.deepEqual(r.buckets.map((b) => b.key), ['notdue', 'd30', 'd60', 'd90', 'd90plus']);
+  for (const b of r.buckets) assert.equal(r.list.filter((x) => x.age === b.key).length, b.count);
+  const url = fin.docUrl('purchaseInvoice', '42');
+  assert.ok(url === null || /^https:\/\/[^/]+\/app\/purchaseInvoice\/42$/.test(url), url); // ohne Mandant kein Link
+});
+
 test('Gutschriften mindern den Umsatz', async () => {
   const f = await fin.financeDashboard('demo-rene');
   const month = new Date(Date.now() - 20 * 864e5);
