@@ -153,7 +153,7 @@ test('Angebot mit Auftrag (teilweise übernommen) zählt nicht als offen', async
   assert.equal(d.totals.withOrder, 1);
   const x = d.withOrder[0];
   assert.equal(x.orders[0].number, '1106');
-  assert.match(x.orders[0].url || '', /\/app\/salesOrder\/4901$/);
+  assert.match(x.orders[0].url || '', /\/app\/sales-order\/4901$/);
   assert.ok(!d.items.some((i) => i.id === x.id));
   const { dashboard } = await import('../server/sales.js');
   const dash = await dashboard(TOKEN, { userId: '101' });

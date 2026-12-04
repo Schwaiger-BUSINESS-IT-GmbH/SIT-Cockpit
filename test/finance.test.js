@@ -104,7 +104,7 @@ test('Forderungen: Altersklasse je Rechnung, alle offenen in der Liste', async (
   assert.deepEqual(r.buckets.map((b) => b.key), ['notdue', 'd30', 'd60', 'd90', 'd90plus']);
   for (const b of r.buckets) assert.equal(r.list.filter((x) => x.age === b.key).length, b.count);
   const url = fin.docUrl('purchaseInvoice', '42');
-  assert.ok(url === null || /^https:\/\/[^/]+\/app\/purchaseInvoice\/42$/.test(url), url); // ohne Mandant kein Link
+  assert.ok(url === null || /^https:\/\/[^/]+\/app\/purchase-invoice\/42$/.test(url), url); // ohne Mandant kein Link
 });
 
 test('Gutschriften mindern den Umsatz', async () => {

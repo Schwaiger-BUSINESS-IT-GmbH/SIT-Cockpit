@@ -154,7 +154,7 @@ export async function ordersFromQuotations(token, quotationIds) {
     const rows = await get(token, '/salesOrder', { 'quotationId-in': JSON.stringify(ids.slice(i, i + 100)), properties: 'id,orderNumber,orderDate,netAmount,status,quotationId', pageSize: 1000 });
     for (const o of rows) {
       if (!o.quotationId || o.status === 'CANCELLED') continue;
-      (out[String(o.quotationId)] ||= []).push({ id: String(o.id), number: o.orderNumber || '', date: n(o.orderDate) || null, net: n(o.netAmount), url: origin ? `${origin}/app/salesOrder/${encodeURIComponent(o.id)}` : null });
+      (out[String(o.quotationId)] ||= []).push({ id: String(o.id), number: o.orderNumber || '', date: n(o.orderDate) || null, net: n(o.netAmount), url: origin ? `${origin}/app/sales-order/${encodeURIComponent(o.id)}` : null });
     }
   }
   return out;

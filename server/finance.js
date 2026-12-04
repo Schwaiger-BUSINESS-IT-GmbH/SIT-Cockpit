@@ -20,13 +20,13 @@ const ok = (x) => x && !x.error;
 // Eingangsrechnungen, die so lange überfällig sind, sind meist schon bezahlt (nur in weclapp nicht abgeglichen)
 const STALE_DAYS = 90;
 
-/** Link auf einen Beleg in der neuen weclapp-Oberfläche, z. B. https://sit01.weclapp.com/app/salesInvoice/123 */
+/** Link auf einen Beleg in der neuen weclapp-Oberfläche, z. B. https://sit01.weclapp.com/app/sales-invoice/249979 (Typ in kebab-case) */
 export function docUrl(type, id) {
   const t = config.weclappDocUrl;
   let origin = '';
   try { origin = new URL(config.weclappWebUrl).origin; } catch { /* kein Mandant */ }
   if (!t || !id || (t.includes('{origin}') && !origin)) return null;
-  return t.replace('{origin}', origin).replace('{type}', type).replace('{id}', encodeURIComponent(id));
+  return t.replace('{origin}', origin).replace('{type}', type.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)).replace('{id}', encodeURIComponent(id));
 }
 
 async function all(token, path, query, max = 20) {
