@@ -69,6 +69,16 @@ test('Lange überfällige Eingangsrechnungen werden eigens ausgewiesen', async (
   assert.ok(f.payables.recent.count >= 5);
 });
 
+test('Zahlungsabgleich in weclapp erkennen', () => {
+  const D = 864e5, now = Date.UTC(2026, 11, 4);
+  const rows = (open, paid) => [...Array(open)].map(() => ({ invoiceDate: now - 100 * D, paymentStatus: 'OPEN' }))
+    .concat([...Array(paid)].map(() => ({ invoiceDate: now - 100 * D, paymentStatus: 'PAID' })));
+  assert.equal(fin.isReconciled(rows(20, 1), now), false); // fast alles offen -> kein Abgleich
+  assert.equal(fin.isReconciled(rows(3, 30), now), true);
+  assert.equal(fin.isReconciled(rows(3, 2), now), true); // zu wenig Daten
+  assert.equal(fin.isReconciled(null, now), true);
+});
+
 test('Liquiditätsvorschau aus den Bankbewegungen', async () => {
   const D = 864e5, now = Date.UTC(2026, 11, 4);
   const tx = [

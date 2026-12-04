@@ -65,13 +65,26 @@ export function runRate(transactions, now = Date.now()) {
   return { days, inPerDay: inSum / days, outPerDay: outSum / days, inPerMonth: r2((inSum / days) * 30), outPerMonth: r2((outSum / days) * 30) };
 }
 
+/**
+ * Führt weclapp die Zahlungen der Eingangsrechnungen? Von den Rechnungen, die älter als 60 Tage sind,
+ * muss mindestens die Hälfte als bezahlt gelten – sonst ist "offen" in weclapp bedeutungslos.
+ * Ohne Daten (Fehler, zu wenige Rechnungen) -> true (dann wie bisher).
+ */
+export function isReconciled(purchases, now = Date.now()) {
+  if (!purchases) return true;
+  const old = purchases.filter((p) => n(p.invoiceDate) && n(p.invoiceDate) < now - 60 * D && p.paymentStatus);
+  if (old.length < 10) return true;
+  const open = old.filter((p) => p.paymentStatus === 'OPEN' || p.paymentStatus === 'UNKNOWN').length;
+  return open / old.length <= 0.5;
+}
+
 export async function financeDashboard(token, now = Date.now()) {
   const today = new Date(now);
   const yearStart = new Date(today.getFullYear(), 0, 1).getTime();
   const lastYearStart = new Date(today.getFullYear() - 1, 0, 1).getTime();
   const days90 = now - 90 * D;
 
-  const [accounts, transactions, receivables, payables, sales, purchases, contracts, paidPurchases] = await Promise.all([
+  const [accounts, transactions, receivables, payables, sales, purchases, contracts] = await Promise.all([
     section(get(token, '/bankAccount', { pageSize: 100, properties: 'id,accountHolder,creditInstitute,iban,balance,currencyId,lastDownload,connectionFailure,creditLine,primary,active,autoSync' })),
     section(all(token, '/bankTransaction', { 'effectiveDate-ge': days90, properties: 'id,amount,effectiveDate,paymentType' }, 10)),
     section(all(token, '/salesInvoice', {
@@ -89,11 +102,9 @@ export async function financeDashboard(token, now = Date.now()) {
     })),
     section(all(token, '/purchaseInvoice', {
       'invoiceDate-ge': lastYearStart, 'status-notin': JSON.stringify(['NEW', 'CANCELLED']),
-      properties: 'id,invoiceDate,netAmount,vatAmount,purchaseInvoiceType',
+      properties: 'id,invoiceDate,netAmount,vatAmount,purchaseInvoiceType,paymentStatus',
     })),
     section(activeContracts(token)),
-    // Wird in weclapp überhaupt eine Eingangsrechnung als bezahlt geführt? Sonst ist "offen" dort bedeutungslos.
-    section(get(token, '/purchaseInvoice', { 'paymentStatus-eq': 'PAID', 'invoiceDate-ge': lastYearStart, pageSize: 1, properties: 'id' })),
   ]);
 
   const out = { generatedAt: now, notes: [] };
@@ -176,7 +187,7 @@ export async function financeDashboard(token, now = Date.now()) {
     const byStatus = {};
     for (const p of open) { const k = p.paymentStatus || '–'; byStatus[k] = byStatus[k] || { count: 0, amount: 0 }; byStatus[k].count++; byStatus[k].amount = r2(byStatus[k].amount + p.amount); }
     // ohne Zahlungsabgleich in weclapp: nur die letzten 30 Tage gelten als noch zu zahlen
-    const reconciled = !ok(paidPurchases) || paidPurchases.length > 0;
+    const reconciled = isReconciled(ok(purchases) ? purchases : null, now);
     const recent = open.filter((p) => p.date && p.date >= now - 30 * D);
     out.payables = {
       reconciled, recent: { count: recent.length, amount: sum(recent), days: 30 },
