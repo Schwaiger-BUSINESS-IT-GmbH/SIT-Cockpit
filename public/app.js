@@ -905,6 +905,7 @@ async function renderContracts() {
 const FU_DUE = { overdue: ['critical', 'überfällig'], today: ['warning', 'heute'], soon: ['neutral', ''], later: ['neutral', ''], none: ['neutral', 'keine Wiedervorlage'] };
 const FU_CHANCE = { hot: 'Heiß', open: 'Offen', unlikely: 'Unwahrscheinlich' };
 const fuState = { view: 'due', mine: false, q: '', open: null };
+const FU_NEW_DAYS = 3;
 const fuDay = (k) => (k ? new Date(`${k}T12:00:00Z`).toLocaleDateString('de-AT', { weekday: 'short', day: '2-digit', month: '2-digit' }) : '–');
 const fuAdd = (k, n) => new Date(Date.parse(`${k}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 function fuDueChip(x) {
@@ -935,6 +936,10 @@ async function renderFollowUps({ keepScroll = false } = {}) {
   if (fuState.view === 'order' && !t.withOrder) fuState.view = 'due';
   setFollowBadge(t);
   const me = String(state.me?.user?.id || '');
+  // neue Angebote (letzte 3 Tage) zeigt "Fällig" auch, obwohl die erste Wiedervorlage später ist
+  const isNew = (x) => x.ageDays != null && x.ageDays <= FU_NEW_DAYS;
+  const isDue = (x) => x.dueState === 'overdue' || x.dueState === 'today' || x.dueState === 'none';
+  const nNew = d.items.filter((x) => isNew(x) && !isDue(x)).length;
   content.innerHTML = `
     <div class="page-head">
       <div><div class="eyebrow">weclapp · offene Angebote nachverfolgen</div><h1>Angebote</h1></div>
@@ -949,7 +954,7 @@ async function renderFollowUps({ keepScroll = false } = {}) {
     ${t.withOrder ? `<div class="banner warn"><div><b>${plural(t.withOrder, 'Angebot hat', 'Angebote haben')} schon einen Auftrag</b>In weclapp ${t.withOrder === 1 ? 'steht es' : 'stehen sie'} aber noch auf „offen“ (z. B. weil nur ein Teil übernommen wurde). ${t.withOrder === 1 ? 'Es zählt' : 'Sie zählen'} hier nicht mehr als offen – unter „Mit Auftrag“ mit einem Klick auf „angenommen“ setzen.</div></div>` : ''}
     <div class="toolbar">
       <div class="seg" role="group" aria-label="Ansicht">
-        ${[['due', `Fällig (${t.due})`], ['all', `Alle (${t.count})`], ['hot', `Heiß (${t.hot})`], ...(t.withOrder ? [['order', `Mit Auftrag (${t.withOrder})`]] : [])].map(([k, l]) => `<button type="button" data-view="${k}" aria-pressed="${fuState.view === k}">${l}</button>`).join('')}
+        ${[['due', `Fällig (${t.due}${nNew ? ` + ${nNew} neu` : ''})`], ['all', `Alle (${t.count})`], ['hot', `Heiß (${t.hot})`], ...(t.withOrder ? [['order', `Mit Auftrag (${t.withOrder})`]] : [])].map(([k, l]) => `<button type="button" data-view="${k}" aria-pressed="${fuState.view === k}">${l}</button>`).join('')}
       </div>
       <input id="fu-search" class="search" type="search" placeholder="Kunde, Nummer oder Betreff …" value="${esc(fuState.q)}" aria-label="Angebote suchen">
       <label class="check"><input type="checkbox" id="fu-mine"${fuState.mine ? ' checked' : ''}> nur meine</label>
@@ -965,7 +970,7 @@ async function renderFollowUps({ keepScroll = false } = {}) {
     return `<article class="fu-item ${x.dueState}${open ? ' open' : ''}" data-id="${esc(x.id)}">
       <button class="fu-head" type="button" aria-expanded="${open}">
         <span class="fu-when">${fuDueChip(x)}</span>
-        <span class="fu-main"><b>${esc(x.customer || 'Unbekannter Kunde')}</b>${x.chance !== 'open' ? ` <span class="fu-chance ${x.chance}">${FU_CHANCE[x.chance]}</span>` : ''}${x.orders?.length ? ` <span class="fu-chance order">Auftrag ${esc(x.orders.map((o) => o.number).join(', '))}</span>` : ''}
+        <span class="fu-main"><b>${esc(x.customer || 'Unbekannter Kunde')}</b>${isNew(x) ? ' <span class="fu-chance new">neu</span>' : ''}${x.chance !== 'open' ? ` <span class="fu-chance ${x.chance}">${FU_CHANCE[x.chance]}</span>` : ''}${x.orders?.length ? ` <span class="fu-chance order">Auftrag ${esc(x.orders.map((o) => o.number).join(', '))}</span>` : ''}
           <span class="muted small">Angebot ${esc(x.number)}${x.versions.length > 1 ? ` · <span class="fu-ver">${x.versions.length} Versionen</span>` : ''}${x.subject ? ` · ${esc(x.subject)}` : ''} · ${date(x.date)}${x.ageDays != null ? ` (${x.ageDays} Tage offen)` : ''}${x.expired ? ' · <span class="fu-exp">Gültigkeit abgelaufen</span>' : ''}</span>
           <span class="fu-step">${x.step ? `→ ${esc(x.step)}` : last ? `<span class="muted">${esc(last.text)}</span>` : '<span class="muted">Noch kein nächster Schritt</span>'}</span></span>
         <span class="fu-net">${eur0(x.net)}<span class="muted small">${esc(x.responsible || 'ohne Zuständigen')}</span></span>
@@ -997,7 +1002,7 @@ async function renderFollowUps({ keepScroll = false } = {}) {
   const draw = () => {
     const q = fuState.q.trim().toLowerCase();
     let rows = fuState.view === 'order' ? d.withOrder : d.items;
-    if (fuState.view === 'due') rows = rows.filter((x) => x.dueState === 'overdue' || x.dueState === 'today' || x.dueState === 'none');
+    if (fuState.view === 'due') rows = rows.filter((x) => isDue(x) || isNew(x));
     if (fuState.view === 'hot') rows = rows.filter((x) => x.chance === 'hot');
     if (fuState.mine) rows = rows.filter((x) => !x.responsibleId || x.responsibleId === me);
     if (q) rows = rows.filter((x) => `${x.customer} ${x.number} ${x.subject} ${x.step}`.toLowerCase().includes(q));

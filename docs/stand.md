@@ -22,6 +22,7 @@ Live: https://cockpit.schwaiger-it.at · Stand: 03.12.2026
 
 | Datum | Änderung |
 |---|---|
+| 04.12.2026 | Neue Angebote (letzte 3 Tage) erscheinen auch unter „Fällig“ mit Schild „neu“ – vorher nur unter „Alle“, weil die erste Wiedervorlage erst nach 7 Tagen kommt |
 | 04.12.2026 | Ältere Angebotsversionen, die in weclapp auf „offen“ stehen bleiben, obwohl die neue Version angenommen ist, zählen nicht mehr als offen (Angebote und Vertrieb) |
 | 04.12.2026 | Angebote, aus denen schon ein Auftrag entstanden ist (z. B. teilweise übernommen), zählen nicht mehr als offen – eigene Ansicht „Mit Auftrag“, mit einem Klick in weclapp auf „angenommen“ setzen; gilt auch für die Kennzahl unter Vertrieb |
 | 04.12.2026 | Automatische Erkennung „vermutlich schon beauftragt“ wieder entfernt (brachte in der Praxis nichts). Geblieben: Häkchen im Gewonnen-Dialog „schon über anderen Auftrag/Rechnung beauftragt“ – zählt dann nicht als Abschluss des Monats |

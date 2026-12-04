@@ -461,3 +461,4 @@ a.kpi-link .sub { color: var(--link); }
 .fu-chance.order { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-bd); }
 .fu-order { margin: 0 0 14px; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
 .fu-order a { color: inherit; font-weight: 600; }
+.fu-chance.new { color: var(--ok); background: var(--ok-bg); border-color: var(--ok-bd); }
