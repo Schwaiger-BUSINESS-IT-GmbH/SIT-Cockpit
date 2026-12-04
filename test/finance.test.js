@@ -59,15 +59,32 @@ test('Kennzahlen: Kontostand, Forderungen, Verbindlichkeiten, Umsatz, Vorschau',
   assert.ok(f.mrr.monthly > 0);
 });
 
-test('Lange überfällige Eingangsrechnungen zählen nicht in die Vorschau', async () => {
+test('Lange überfällige Eingangsrechnungen werden eigens ausgewiesen', async () => {
   const f = await fin.financeDashboard('demo-rene');
+  assert.equal(f.payables.reconciled, true); // im Mock gibt es bezahlte Eingangsrechnungen
   assert.equal(f.payables.stale.count, 2);
   assert.equal(f.payables.stale.amount, 4440);
-  assert.ok(f.payables.overdue >= 4440); // bleiben aber sichtbar
-  // Vorschau 30 Tage: nur die beiden jüngst überfälligen + die bis dahin fälligen (1840,50 + 612 + 4890 + 1290 + 2100)
-  assert.equal(f.forecast[0].outflow, 10732.5);
-  assert.equal(f.forecast[0].outflowOverdue, 2452.5);
+  assert.ok(f.payables.overdue >= 4440);
   assert.equal(f.payables.byStatus.UNKNOWN.count, 1);
+  assert.ok(f.payables.recent.count >= 5);
+});
+
+test('Liquiditätsvorschau aus den Bankbewegungen', async () => {
+  const D = 864e5, now = Date.UTC(2026, 11, 4);
+  const tx = [
+    { amount: 9000, paymentType: 'PAYMENT', effectiveDate: now - 60 * D },
+    { amount: -6000, paymentType: 'DISBURSEMENT', effectiveDate: now - 10 * D },
+    { amount: 3000, paymentType: 'PAYMENT', effectiveDate: now - 5 * D },
+  ];
+  const r = fin.runRate(tx, now);
+  assert.equal(r.days, 60);
+  assert.equal(r.inPerMonth, 6000);
+  assert.equal(r.outPerMonth, 3000);
+  assert.equal(fin.runRate([{ amount: 100, paymentType: 'PAYMENT', effectiveDate: now - 2 * D }], now).days, 30); // mind. 30 Tage
+  assert.equal(fin.runRate([], now), null);
+  const f = await fin.financeDashboard('demo-rene');
+  const b = f.forecastBasis;
+  assert.equal(f.forecast[1].balance, Math.round((f.bank.balance + (b.inPerDay - b.outPerDay) * 60) * 100) / 100);
 });
 
 test('Forderungen: Altersklasse je Rechnung, alle offenen in der Liste', async () => {

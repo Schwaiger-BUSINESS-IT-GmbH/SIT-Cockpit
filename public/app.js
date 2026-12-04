@@ -176,7 +176,7 @@ async function renderStart() {
       [fu?.totals.due ? `${plural(fu.totals.due, 'Angebot', 'Angebote')} heute nachfassen` : !d.quotations?.error && d.quotations.followUpCount ? `${d.quotations.followUpCount} zum Nachfassen` : null, d.accepted?.error ? null : `${eur0(d.accepted.net)} diesen Monat angenommen`, d.contracts?.error ? null : `${eur0(d.contracts.monthly)} Managed Services / Monat`])
       : card('vertrieb', '#/vertrieb', 'Vertrieb', '–', 'weclapp nicht erreichbar', []),
     ...(fin ? [f ? card('finanzen', '#/finanzen', 'Finanzen', f.bank?.error ? '–' : eur0(f.bank.balance), f.bank?.error ? 'Kontostand nicht verfügbar' : 'Kontostand gesamt',
-      [f.receivables?.error ? null : `${eur0(f.receivables.overdue)} Forderungen überfällig`, f.payables?.error ? null : `${eur0(f.payables.due7)} Eingangsrechnungen in 7 Tagen fällig`, f.revenue?.error ? null : `${eur0(f.revenue.ytd)} Umsatz seit Jahresbeginn`])
+      [f.receivables?.error ? null : `${eur0(f.receivables.overdue)} Forderungen überfällig`, f.payables?.error ? null : f.payables.reconciled === false ? `${eur0(f.payables.recent.amount)} Eingangsrechnungen der letzten 30 Tage` : `${eur0(f.payables.due7)} Eingangsrechnungen in 7 Tagen fällig`, f.revenue?.error ? null : `${eur0(f.revenue.ytd)} Umsatz seit Jahresbeginn`])
       : card('finanzen', '#/finanzen', 'Finanzen', '–', 'Finanzdaten nicht verfügbar', [])] : []),
     card('angebot', '#/angebot', 'Angebotsboard', plural(hi.filter((x) => new Date(x.signedAt).getMonth() === new Date().getMonth() && new Date(x.signedAt).getFullYear() === new Date().getFullYear()).length, 'Auftrag', 'Aufträge'), 'diesen Monat unterschrieben',
       [hi[0] ? `Zuletzt: ${esc(hi[0].customer.company || hi[0].customer.name || '')} (${date(hi[0].signedAt)})` : 'Noch kein Auftrag über das Board', dr.length ? `${plural(dr.length, 'gespeicherter Kundenstand', 'gespeicherte Kundenstände')}` : null]),
@@ -739,7 +739,7 @@ function pairChart(months, label) {
     <div class="pc-legend"><span><i class="cur"></i>${new Date().getFullYear()}</span><span><i class="prev"></i>${new Date().getFullYear() - 1}</span></div>`;
 }
 // Filter der Finanzseite (Forderungen nach Alter, Eingangsrechnungen nach Fälligkeit)
-const finState = { age: 'overdue', pay: 'overdue' };
+const finState = { age: 'overdue', pay: null };
 const docLink = (x) => (x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener" title="In weclapp öffnen">${esc(x.number || '–')} ↗</a>` : esc(x.number || ''));
 const PAY_STATUS = { OPEN: 'offen', UNKNOWN: 'unbekannt' };
 const pct = (a, b) => (b ? `${a >= b ? '+' : '−'}${Math.abs(Math.round(((a - b) / Math.abs(b)) * 100))} % zum Vorjahr` : 'kein Vorjahreswert');
@@ -770,7 +770,9 @@ async function renderFinance() {
     <section class="kpis">
       <div class="kpi"><div class="label">Kontostand gesamt</div><div class="value">${v(b, (x) => eur0(x.balance))}</div><div class="sub">${v(b, (x) => `${plural(x.accounts.length, 'Konto', 'Konten')}${x.creditLine ? ` · Rahmen ${eur0(x.creditLine)}` : ''}`)}</div>${errSub(b)}</div>
       <div class="kpi"><div class="label">Forderungen offen</div><div class="value">${v(r, (x) => eur0(x.total))}</div><div class="sub">${v(r, (x) => `davon überfällig ${eur0(x.overdue)}`)}</div>${errSub(r)}</div>
-      <div class="kpi"><div class="label">Eingangsrechnungen offen</div><div class="value">${v(p, (x) => eur0(x.total))}</div><div class="sub">${v(p, (x) => `${eur0(x.due7)} in 7 Tagen · ${eur0(x.overdue)} überfällig`)}</div>${errSub(p)}</div>
+      ${!err(p) && p.reconciled === false
+        ? `<div class="kpi"><div class="label">Eingangsrechnungen 30 Tage</div><div class="value">${eur0(p.recent.amount)}</div><div class="sub">${plural(p.recent.count, 'Rechnung', 'Rechnungen')} · ohne Zahlungsabgleich in weclapp</div></div>`
+        : `<div class="kpi"><div class="label">Eingangsrechnungen offen</div><div class="value">${v(p, (x) => eur0(x.total))}</div><div class="sub">${v(p, (x) => `${eur0(x.due7)} in 7 Tagen · ${eur0(x.overdue)} überfällig`)}</div>${errSub(p)}</div>`}
       <div class="kpi"><div class="label">Umsatz seit Jahresbeginn</div><div class="value">${v(f.revenue, (x) => eur0(x.ytd))}</div><div class="sub">${v(f.revenue, (x) => pct(x.ytd, x.ytdPrev))}</div>${errSub(f.revenue)}</div>
       <div class="kpi"><div class="label">Ergebnis-Näherung YTD</div><div class="value">${f.result ? eur0(f.result.ytd) : '–'}</div><div class="sub">${f.result ? `Umsatz − Eingangsrechnungen · Vorjahr ${eur0(f.result.ytdPrev)}` : ''}</div></div>
       <div class="kpi"><div class="label">USt-Zahllast ${f.vat ? esc(f.vat.monthLabel) : ''}</div><div class="value">${f.vat ? eur0(f.vat.month) : '–'}</div><div class="sub">${f.vat ? `${esc(f.vat.prevMonthLabel)}: ${eur0(f.vat.prevMonth)} · vorläufig` : ''}</div></div>
@@ -783,8 +785,8 @@ async function renderFinance() {
         <table style="margin-top:12px"><tbody>${b.accounts.map((a) => `<tr><td class="wrap"><b>${esc(a.name)}</b> <span class="muted small">${esc(a.iban)}</span>${a.failure ? ' <span class="chip neutral">Verbindungsfehler</span>' : ''}<div class="muted small">Sync ${a.lastSync ? dateTime(a.lastSync) : '–'}</div></td><td class="num">${eur(a.balance)}</td></tr>`).join('')}</tbody></table>`}
       </div>
       <div class="card"><div class="card-head"><h2>Liquiditätsvorschau</h2><span class="muted small">ohne Gehälter, Miete u. ä.</span></div>
-        ${f.forecast ? `<table><thead><tr><th>Zeitraum</th><th class="num">Eingänge</th><th class="num">Ausgänge</th><th class="num">Kontostand</th></tr></thead><tbody>${f.forecast.map((x) => `<tr><td>in ${x.days} Tagen</td><td class="num">+${eur0(x.inflow)}${x.inflowOverdue ? `<div class="muted small">davon überfällig ${eur0(x.inflowOverdue)}</div>` : ''}</td><td class="num">−${eur0(x.outflow)}${x.outflowOverdue ? `<div class="muted small">davon überfällig ${eur0(x.outflowOverdue)}</div>` : ''}</td><td class="num"><b>${eur0(x.balance)}</b></td></tr>`).join('')}</tbody></table>
-        <p class="muted small">Kontostand heute (${v(b, (x) => eur0(x.balance))}) + offene Ausgangsrechnungen − offene Eingangsrechnungen, jeweils fällig bis zum Zeitpunkt. Überfälliges zählt nur bis ${p?.stale?.days || 90} Tage. Nicht enthalten: noch nicht geschriebene Rechnungen (z. B. Wartungsverträge), Gehälter, Miete, Steuern.${!err(p) && p.stale?.count ? ` ${plural(p.stale.count, 'Eingangsrechnung', 'Eingangsrechnungen')} über ${eur0(p.stale.amount)} sind länger überfällig und nicht eingerechnet.` : ''}</p>` : '<p class="empty">Vorschau braucht Bank, Forderungen und Eingangsrechnungen.</p>'}
+        ${f.forecast ? `<table><thead><tr><th>Zeitraum</th><th class="num">Eingänge</th><th class="num">Ausgänge</th><th class="num">Kontostand</th></tr></thead><tbody>${f.forecast.map((x) => `<tr><td>in ${x.days} Tagen</td><td class="num">+${eur0(x.inflow)}</td><td class="num">−${eur0(x.outflow)}</td><td class="num"><b>${eur0(x.balance)}</b></td></tr>`).join('')}</tbody></table>
+        <p class="muted small">Kontostand heute (${v(b, (x) => eur0(x.balance))}) fortgeschrieben mit den Bankbewegungen der letzten ${f.forecastBasis.days} Tage: im Schnitt ${eur0(f.forecastBasis.inPerMonth)} Eingänge und ${eur0(f.forecastBasis.outPerMonth)} Ausgänge pro Monat – inkl. Lieferanten, Gehälter, Miete und Steuern.${!err(r) ? ` Zum Vergleich: offene Forderungen ${eur0(r.total)}, davon überfällig ${eur0(r.overdue)} – kommen die rascher herein als üblich, liegt der Stand höher.` : ''}</p>` : '<p class="empty">Vorschau braucht die Bankbuchungen aus weclapp.</p>'}
         <h3 style="margin-top:16px">Forderungen nach Alter</h3>
         ${err(r) ? `<p class="empty">${esc(r.error)}</p>` : `<div class="aging">${r.buckets.map((x) => { const max = Math.max(1, ...r.buckets.map((y) => Math.abs(y.amount))); return `<button type="button" class="ag-row" data-age="${x.key}" aria-pressed="${finState.age === x.key}" title="Liste unten nach „${esc(x.label)}“ filtern"><span>${esc(x.label)}</span><span class="ag-bar"><i style="width:${(Math.abs(x.amount) / max) * 100}%"></i></span><span class="num">${eur0(x.amount)} <span class="muted small">(${x.count})</span></span></button>`; }).join('')}</div>`}
       </div>
@@ -810,19 +812,25 @@ async function renderFinance() {
       ${finState.age === 'overdue' && r.topDebtors.length ? `<p class="muted small" style="margin:8px 0">Größte Schuldner: ${r.topDebtors.map((x) => `${esc(x.customer)} ${eur0(x.amount)}`).join(' · ')}</p>` : ''}
       ${rows.length ? `<div class="table-wrap fin-list"><table><thead><tr><th>Nr.</th><th>Kunde</th><th>Fällig</th><th class="num">Betrag</th></tr></thead><tbody>${rows.map((x) => `<tr><td>${docLink(x)}</td><td class="wrap">${esc(x.customer)}</td><td>${x.days > 0 ? chip(x.days > 60 ? 'warning' : 'neutral', `seit ${x.days} Tagen`) : x.days === 0 ? 'heute' : `in ${-x.days} Tagen`}</td><td class="num">${eur(x.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Keine Forderungen in dieser Auswahl.</p>'}`;
   };
-  const PAY_VIEWS = [['overdue', 'Überfällig'], ['d7', 'nächste 7 Tage'], ['d30', 'nächste 30 Tage'], ['stale', `älter als ${p?.stale?.days || 90} Tage`], ['all', 'Alle']];
+  const unrec = !err(p) && p.reconciled === false;
+  const PAY_VIEWS = unrec
+    ? [['recent', 'letzte 30 Tage'], ['all', 'alle in weclapp „offen“']]
+    : [['overdue', 'Überfällig'], ['d7', 'nächste 7 Tage'], ['d30', 'nächste 30 Tage'], ['stale', `älter als ${p?.stale?.days || 90} Tage`], ['all', 'Alle']];
+  if (!PAY_VIEWS.some(([k]) => k === finState.pay)) finState.pay = PAY_VIEWS[0][0];
   const drawPay = () => {
     const el = $('#fin-pay');
     if (err(p)) { el.innerHTML = `<div class="card-head"><h2>Offene Eingangsrechnungen</h2></div><p class="empty">${esc(p.error)}</p>`; return; }
     const st = p.stale?.days || 90;
-    const rows = p.list.filter((x) => ({ overdue: x.days < 0, d7: x.days >= 0 && x.days <= 7, d30: x.days >= 0 && x.days <= 30, stale: x.days < -st, all: true })[finState.pay]);
+    const rows = p.list.filter((x) => ({ recent: x.date && x.date >= Date.now() - 30 * 864e5, overdue: x.days < 0, d7: x.days >= 0 && x.days <= 7, d30: x.days >= 0 && x.days <= 30, stale: x.days < -st, all: true })[finState.pay]);
+    if (finState.pay === 'recent') rows.sort((a, b) => b.date - a.date);
     const status = Object.entries(p.byStatus || {});
-    el.innerHTML = `<div class="card-head"><h2>Offene Eingangsrechnungen</h2><span class="muted small">brutto · ${plural(rows.length, 'Rechnung', 'Rechnungen')} · ${eur0(rows.reduce((s, x) => s + x.amount, 0))}</span></div>
-      <div class="seg fin-seg" role="group" aria-label="Fälligkeit">${PAY_VIEWS.map(([k, l]) => `<button type="button" data-pay="${k}" aria-pressed="${finState.pay === k}">${esc(l)}</button>`).join('')}</div>
-      ${p.stale?.count ? `<p class="muted small" style="margin:8px 0">${plural(p.stale.count, 'Rechnung ist', 'Rechnungen sind')} länger als ${st} Tage überfällig (${eur0(p.stale.amount)}) – meist schon bezahlt, aber in weclapp nicht als bezahlt abgeglichen. Bitte in weclapp prüfen; in der Vorschau zählen sie nicht.</p>` : ''}
-      ${status.length > 1 || (status[0] && status[0][0] !== 'OPEN') ? `<p class="muted small" style="margin:0 0 8px">Zahlungsstatus in weclapp: ${status.map(([k, x]) => `${esc(PAY_STATUS[k] || k)} ${x.count} (${eur0(x.amount)})`).join(' · ')}</p>` : ''}
+    el.innerHTML = `<div class="card-head"><h2>${unrec ? 'Eingangsrechnungen' : 'Offene Eingangsrechnungen'}</h2><span class="muted small">brutto · ${plural(rows.length, 'Rechnung', 'Rechnungen')} · ${eur0(rows.reduce((s, x) => s + x.amount, 0))}</span></div>
+      <div class="seg fin-seg" role="group" aria-label="Auswahl">${PAY_VIEWS.map(([k, l]) => `<button type="button" data-pay="${k}" aria-pressed="${finState.pay === k}">${esc(l)}</button>`).join('')}</div>
+      ${unrec ? `<p class="muted small" style="margin:8px 0">weclapp führt bei keiner Eingangsrechnung eine Zahlung – dort stehen alle ${p.count} Rechnungen (${eur0(p.total)}) auf „offen“. Gezeigt werden deshalb die der letzten 30 Tage; ältere gelten als bezahlt.</p>` : ''}
+      ${!unrec && p.stale?.count ? `<p class="muted small" style="margin:8px 0">${plural(p.stale.count, 'Rechnung ist', 'Rechnungen sind')} länger als ${st} Tage überfällig (${eur0(p.stale.amount)}) – meist schon bezahlt, aber in weclapp nicht als bezahlt abgeglichen. Bitte in weclapp prüfen.</p>` : ''}
+      ${!unrec && (status.length > 1 || (status[0] && status[0][0] !== 'OPEN')) ? `<p class="muted small" style="margin:0 0 8px">Zahlungsstatus in weclapp: ${status.map(([k, x]) => `${esc(PAY_STATUS[k] || k)} ${x.count} (${eur0(x.amount)})`).join(' · ')}</p>` : ''}
       ${p.blocked ? `<p class="muted small" style="margin:0 0 8px">${plural(p.blocked, 'Rechnung mit Zahlungssperre', 'Rechnungen mit Zahlungssperre')}</p>` : ''}
-      ${rows.length ? `<div class="table-wrap fin-list"><table><thead><tr><th>Nr.</th><th>Lieferant</th><th>Fällig</th><th class="num">Betrag</th></tr></thead><tbody>${rows.map((x) => `<tr><td>${docLink(x)}</td><td class="wrap">${esc(x.supplier)}${x.blocked ? ' <span class="chip neutral">gesperrt</span>' : ''}${x.paymentStatus === 'UNKNOWN' ? ' <span class="chip neutral">Status unbekannt</span>' : ''}</td><td>${x.days < 0 ? chip(x.days < -st ? 'warning' : 'neutral', `seit ${-x.days} Tagen`) : x.days === 0 ? 'heute' : `in ${x.days} Tagen`}</td><td class="num">${eur(x.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Keine Eingangsrechnungen in dieser Auswahl.</p>'}`;
+      ${rows.length ? `<div class="table-wrap fin-list"><table><thead><tr><th>Nr.</th><th>Lieferant</th><th>${unrec ? 'Datum' : 'Fällig'}</th><th class="num">Betrag</th></tr></thead><tbody>${rows.map((x) => `<tr><td>${docLink(x)}</td><td class="wrap">${esc(x.supplier)}${x.blocked ? ' <span class="chip neutral">gesperrt</span>' : ''}${x.paymentStatus === 'UNKNOWN' ? ' <span class="chip neutral">Status unbekannt</span>' : ''}</td><td>${unrec ? date(x.date) : x.days < 0 ? chip(x.days < -st ? 'warning' : 'neutral', `seit ${-x.days} Tagen`) : x.days === 0 ? 'heute' : `in ${x.days} Tagen`}</td><td class="num">${eur(x.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Keine Eingangsrechnungen in dieser Auswahl.</p>'}`;
   };
   drawRecv(); drawPay();
   const onFinClick = (e) => {

@@ -52,13 +52,26 @@ async function partyNames(token, ids) {
 const sign = (type) => (/CREDIT_NOTE|CREDIT_ADVICE/.test(type || '') ? -1 : 1);
 const monthKey = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
 
+/**
+ * Durchschnittliche Ein- und Ausgänge je Tag aus Bankbuchungen (rein, testbar).
+ * Zeitraum = von der ältesten Buchung bis heute, mindestens 30, höchstens 90 Tage.
+ */
+export function runRate(transactions, now = Date.now()) {
+  if (!transactions.length) return null;
+  const first = Math.min(...transactions.map((t) => n(t.effectiveDate)).filter(Boolean));
+  const days = Math.max(30, Math.min(90, Math.round((now - first) / D)));
+  const inSum = transactions.filter((t) => t.paymentType !== 'DISBURSEMENT').reduce((s, t) => s + Math.abs(n(t.amount)), 0);
+  const outSum = transactions.filter((t) => t.paymentType === 'DISBURSEMENT').reduce((s, t) => s + Math.abs(n(t.amount)), 0);
+  return { days, inPerDay: inSum / days, outPerDay: outSum / days, inPerMonth: r2((inSum / days) * 30), outPerMonth: r2((outSum / days) * 30) };
+}
+
 export async function financeDashboard(token, now = Date.now()) {
   const today = new Date(now);
   const yearStart = new Date(today.getFullYear(), 0, 1).getTime();
   const lastYearStart = new Date(today.getFullYear() - 1, 0, 1).getTime();
   const days90 = now - 90 * D;
 
-  const [accounts, transactions, receivables, payables, sales, purchases, contracts] = await Promise.all([
+  const [accounts, transactions, receivables, payables, sales, purchases, contracts, paidPurchases] = await Promise.all([
     section(get(token, '/bankAccount', { pageSize: 100, properties: 'id,accountHolder,creditInstitute,iban,balance,currencyId,lastDownload,connectionFailure,creditLine,primary,active,autoSync' })),
     section(all(token, '/bankTransaction', { 'effectiveDate-ge': days90, properties: 'id,amount,effectiveDate,paymentType' }, 10)),
     section(all(token, '/salesInvoice', {
@@ -79,6 +92,8 @@ export async function financeDashboard(token, now = Date.now()) {
       properties: 'id,invoiceDate,netAmount,vatAmount,purchaseInvoiceType',
     })),
     section(activeContracts(token)),
+    // Wird in weclapp überhaupt eine Eingangsrechnung als bezahlt geführt? Sonst ist "offen" dort bedeutungslos.
+    section(get(token, '/purchaseInvoice', { 'paymentStatus-eq': 'PAID', 'invoiceDate-ge': lastYearStart, pageSize: 1, properties: 'id' })),
   ]);
 
   const out = { generatedAt: now, notes: [] };
@@ -160,7 +175,11 @@ export async function financeDashboard(token, now = Date.now()) {
     const stale = open.filter((p) => p.days < -STALE_DAYS);
     const byStatus = {};
     for (const p of open) { const k = p.paymentStatus || '–'; byStatus[k] = byStatus[k] || { count: 0, amount: 0 }; byStatus[k].count++; byStatus[k].amount = r2(byStatus[k].amount + p.amount); }
+    // ohne Zahlungsabgleich in weclapp: nur die letzten 30 Tage gelten als noch zu zahlen
+    const reconciled = !ok(paidPurchases) || paidPurchases.length > 0;
+    const recent = open.filter((p) => p.date && p.date >= now - 30 * D);
     out.payables = {
+      reconciled, recent: { count: recent.length, amount: sum(recent), days: 30 },
       total: sum(open), count: open.length,
       overdue: sum(open.filter((p) => p.due < now)), overdueCount: open.filter((p) => p.due < now).length,
       due7: within(7), due30: within(30), blocked: open.filter((p) => p.blocked).length,
@@ -221,32 +240,22 @@ export async function financeDashboard(token, now = Date.now()) {
   out.mrr = ok(contracts) ? { monthly: monthlyValue(contracts), count: contracts.length } : contracts;
 
   // ---------- Liquiditätsvorschau ----------
-  if (ok(out.bank) && ok(out.receivables) && ok(out.payables)) {
-    const recv = ok(receivables) ? out.receivables : null;
-    const allOpen = ok(receivables) ? receivables : [];
-    const pay = ok(payables) ? payables : [];
-    const forecast = [30, 60, 90].map((days) => {
-      const until = now + days * D;
-      // nur fällig bis dahin und höchstens 90 Tage überfällig – ältere Posten sind unsicher bzw. vermutlich schon bezahlt
-      const inWindow = (due) => due <= until && now - due <= STALE_DAYS * D;
-      const recvRows = allOpen.filter((r) => r.paymentStatus !== 'PAID' && r.paymentStatus !== 'NO_OPEN_ITEM' && inWindow(n(r.dueDate) || n(r.invoiceDate)));
-      const payRows = pay.filter((p) => inWindow(n(p.dueDate) || n(p.invoiceDate)));
-      const sumR = (rows, type) => r2(rows.reduce((s, r) => s + n(r.grossAmount) * sign(r[type]), 0));
-      const overdue = (rows) => rows.filter((r) => (n(r.dueDate) || n(r.invoiceDate)) < now);
-      const inflow = sumR(recvRows, 'salesInvoiceType');
-      const outflow = sumR(payRows, 'purchaseInvoiceType');
-      return {
-        days, inflow, outflow, balance: r2(out.bank.balance + inflow - outflow),
-        inflowOverdue: sumR(overdue(recvRows), 'salesInvoiceType'), outflowOverdue: sumR(overdue(payRows), 'purchaseInvoiceType'),
-      };
-    });
-    out.forecast = forecast;
-    void recv;
+  // Fortschreibung der tatsächlichen Bankbewegungen: enthält auch Gehälter, Miete, Steuern und
+  // Eingangsrechnungen, die weclapp nicht als bezahlt kennt (siehe payables.reconciled).
+  if (ok(out.bank) && ok(transactions)) {
+    out.forecastBasis = runRate(transactions, now);
+    if (out.forecastBasis) {
+      const { inPerDay, outPerDay } = out.forecastBasis;
+      out.forecast = [30, 60, 90].map((days) => ({
+        days, inflow: r2(inPerDay * days), outflow: r2(outPerDay * days), balance: r2(out.bank.balance + (inPerDay - outPerDay) * days),
+      }));
+    }
   }
 
   out.notes.push('Offene Rechnungen werden mit dem vollen Rechnungsbetrag gerechnet (Teilzahlungen führt weclapp nicht je Rechnung).');
   out.notes.push('USt-Zahllast ist eine Näherung aus Ausgangs- minus Eingangsrechnungen nach Rechnungsdatum – keine UVA.');
-  out.notes.push(`Liquiditätsvorschau: Kontostand heute + offene Ausgangsrechnungen, die bis dahin fällig sind − offene Eingangsrechnungen, die bis dahin fällig sind. Bereits überfällige Rechnungen zählen mit, solange sie höchstens ${STALE_DAYS} Tage überfällig sind. Noch nicht geschriebene Rechnungen (z. B. Wartungsverträge) und Kosten ohne Eingangsrechnung (Gehälter, Miete, Steuern) sind nicht enthalten.`);
-  out.notes.push(`Eingangsrechnungen gelten als offen, solange weclapp sie nicht als bezahlt kennt (Zahlungsstatus offen oder unbekannt). Was über ${STALE_DAYS} Tage überfällig ist, ist meist schon bezahlt, aber in weclapp nicht abgeglichen – diese Posten fehlen in der Vorschau.`);
+  out.notes.push('Liquiditätsvorschau: Kontostand heute + durchschnittliche Eingänge − durchschnittliche Ausgänge am Bankkonto der letzten 90 Tage, fortgeschrieben auf 30/60/90 Tage. Enthält damit alles, was tatsächlich über das Konto läuft (Lieferanten, Gehälter, Miete, Steuern). Einmalige große Zahlungen verzerren den Schnitt.');
+  if (ok(out.payables) && !out.payables.reconciled) out.notes.push('Eingangsrechnungen: weclapp kennt bei keiner Eingangsrechnung eine Zahlung (kein Zahlungsabgleich). Als „offen“ gelten deshalb nur die der letzten 30 Tage; ältere gelten als bezahlt.');
+  else out.notes.push(`Eingangsrechnungen gelten als offen, solange weclapp sie nicht als bezahlt kennt. Was über ${STALE_DAYS} Tage überfällig ist, ist meist schon bezahlt, aber in weclapp nicht abgeglichen.`);
   return out;
 }
