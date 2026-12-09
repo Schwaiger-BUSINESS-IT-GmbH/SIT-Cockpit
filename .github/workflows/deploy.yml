@@ -36,7 +36,9 @@ jobs:
           echo "Server antwortet nicht" && exit 1
 
       - name: Paket bauen
-        run: zip -qr release.zip . -x '.git/*' '.github/*' 'data/*' 'data-demo/*' 'infra/*' 'test/*' 'docs/*' 'design/*' 'assets/*' 'prototypes/*' '.claude/*' '.env'
+        run: |
+          echo "{\"commit\":\"${{ github.sha }}\"}" > build.json
+          zip -qr release.zip . -x '.git/*' '.github/*' 'data/*' 'data-demo/*' 'infra/*' 'test/*' 'docs/*' 'design/*' 'assets/*' 'prototypes/*' '.claude/*' '.env'
 
       - uses: azure/login@v2
         with:
@@ -49,11 +51,21 @@ jobs:
           app-name: ${{ vars.AZURE_WEBAPP_NAME }}
           package: release.zip
 
-      - name: Health-Check nach Deployment
+      # Läuft wirklich der neue Code? Azure tauscht manchmal nur die Dateien, der alte Prozess
+      # läuft weiter (neue Oberfläche, alter Server). Dann einmal neu starten.
+      - name: Health-Check nach Deployment (neuer Code läuft)
         run: |
-          for i in $(seq 1 30); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net/healthz)
-            [ "$code" = "200" ] && echo "OK" && exit 0
-            sleep 5
-          done
-          echo "Health-Check fehlgeschlagen (letzter Status: $code)" && exit 1
+          url=https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net/healthz
+          check() {
+            for i in $(seq 1 $1); do
+              build=$(curl -s "$url" | python3 -c "import sys,json; print(json.load(sys.stdin).get('build') or '')" 2>/dev/null)
+              [ "$build" = "${{ github.sha }}" ] && echo "OK – läuft $build" && return 0
+              sleep 5
+            done
+            return 1
+          }
+          check 24 && exit 0
+          echo "Alter Prozess läuft noch (build='$build') – starte die Web-App neu"
+          az webapp restart --name ${{ vars.AZURE_WEBAPP_NAME }} --resource-group "$(az webapp list --query "[?name=='${{ vars.AZURE_WEBAPP_NAME }}'].resourceGroup | [0]" -o tsv)"
+          check 36 && exit 0
+          echo "Health-Check fehlgeschlagen: neuer Code läuft nicht (build='$build')" && exit 1

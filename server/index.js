@@ -25,7 +25,10 @@ app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
-app.get('/healthz', (req, res) => res.json({ ok: true, version: VERSION, demo: config.demo }));
+// Commit des laufenden Codes (schreibt das Deployment in build.json) – der Health-Check nach dem
+// Deploy wartet darauf, damit nicht unbemerkt der alte Prozess weiterläuft
+const BUILD = (() => { try { return JSON.parse(readFileSync(new URL('../build.json', import.meta.url), 'utf8')).commit || null; } catch { return null; } })();
+app.get('/healthz', (req, res) => res.json({ ok: true, version: VERSION, build: BUILD, demo: config.demo }));
 
 // Demo-Modus: Atera- und weclapp-Mock laufen im selben Prozess
 if (config.demo) {
