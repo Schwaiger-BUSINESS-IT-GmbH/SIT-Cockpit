@@ -198,6 +198,11 @@ async function loadSchema(token) {
   schemaCache = { at: Date.now(), map };
   return map;
 }
+/** Felder des Tickets im Mandanten (null = Schema unbekannt) */
+export async function ticketFields(token) {
+  const map = await loadSchema(token);
+  return map?.ticket || null;
+}
 async function hasField(token, entity, field) {
   const map = await loadSchema(token);
   const props = map?.[entity.toLowerCase()];

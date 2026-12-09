@@ -94,14 +94,15 @@ function route() {
   clearInterval(pageTimer);
   pageTimer = null;
   const [, page = 'start', id] = location.hash.split('/');
+  const navKey = page === 'helpdesk' && id === 'statistik' ? 'helpdesk-statistik' : page;
   $$('.side-nav a').forEach((a) => {
-    if (a.dataset.nav === page || (page === 'zuordnung' && a.dataset.nav === 'kunden') || (page === 'dashboard' && a.dataset.nav === 'vertrieb')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
-    a.classList.toggle('parent-open', a.dataset.nav === 'vertrieb' && (page === 'angebote' || page === 'angebot'));
+    if (a.dataset.nav === navKey || (page === 'zuordnung' && a.dataset.nav === 'kunden') || (page === 'dashboard' && a.dataset.nav === 'vertrieb')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    a.classList.toggle('parent-open', (a.dataset.nav === 'vertrieb' && (page === 'angebote' || page === 'angebot')) || (a.dataset.nav === 'helpdesk' && (navKey === 'helpdesk-statistik' || page === 'zeiten')));
   });
   content.classList.toggle('flush', page === 'zeiten');
   content.classList.remove('board-host');
   if (page !== 'angebot') leaveBoard();
-  const pages = { start: renderStart, kunden: id ? () => renderCustomer(id) : renderCustomers, zuordnung: renderCustomerMap, vertrieb: renderDashboard, dashboard: renderDashboard, finanzen: id === 'vertraege' ? renderContracts : renderFinance, security: renderSecurity, backups: renderBackups, angebote: renderFollowUps, angebot: renderOffer, zeiten: renderTime };
+  const pages = { start: renderStart, kunden: id ? () => renderCustomer(id) : renderCustomers, zuordnung: renderCustomerMap, vertrieb: renderDashboard, dashboard: renderDashboard, finanzen: id === 'vertraege' ? renderContracts : renderFinance, security: renderSecurity, backups: renderBackups, angebote: renderFollowUps, angebot: renderOffer, zeiten: renderTime, helpdesk: id === 'statistik' ? renderHelpdeskStats : renderHelpdesk };
   (pages[page] || renderStart)();
   window.scrollTo(0, 0);
 }
@@ -139,7 +140,7 @@ async function renderStart() {
   const hello = h < 11 ? 'Guten Morgen' : h < 18 ? 'Guten Tag' : 'Guten Abend';
   content.innerHTML = `
     <div class="page-head"><div><div class="eyebrow">${new Date().toLocaleDateString('de-AT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</div><h1>${hello}${name ? `, ${esc(name)}` : ''}</h1></div>
-      <div class="page-actions"><a class="btn primary" href="#/angebot">Neues Angebot</a><a class="btn ghost" href="#/zeiten">Zeiterfassung</a></div></div>
+      <div class="page-actions"><a class="btn primary" href="#/angebot">Neues Angebot</a><a class="btn ghost" href="#/helpdesk">Tickets</a><a class="btn ghost" href="#/zeiten">Time</a></div></div>
     <section class="home-areas" id="home-areas">${['kunden', 'security', 'vertrieb', 'angebot', 'zeiten'].map((k) => `<div class="area-card loading-card" data-area="${k}"><div class="area-head">${ICON[k]}<span>Lade …</span></div></div>`).join('')}</section>
     <div class="grid-2" style="margin-top:18px">
       <section class="card"><div class="card-head"><h2>Braucht Aufmerksamkeit</h2><span class="muted small" id="att-count"></span></div><div id="attention"><p class="loading" style="padding:8px 0">Sammle offene Punkte …</p></div></section>
@@ -181,11 +182,11 @@ async function renderStart() {
     card('angebot', '#/angebot', 'Angebotsboard', plural(hi.filter((x) => new Date(x.signedAt).getMonth() === new Date().getMonth() && new Date(x.signedAt).getFullYear() === new Date().getFullYear()).length, 'Auftrag', 'Aufträge'), 'diesen Monat unterschrieben',
       [hi[0] ? `Zuletzt: ${esc(hi[0].customer.company || hi[0].customer.name || '')} (${date(hi[0].signedAt)})` : 'Noch kein Auftrag über das Board', dr.length ? `${plural(dr.length, 'gespeicherter Kundenstand', 'gespeicherte Kundenstände')}` : null]),
     (() => {
-      if (!ti) return card('zeiten', '#/zeiten', 'Zeiten', '–', 'SIT-Time öffnen', ['Timer und Buchungen in SIT-Time']);
+      if (!ti) return card('zeiten', '#/zeiten', 'Time', '–', 'SIT-Time öffnen', ['Timer und Buchungen in SIT-Time']);
       const run = (ti.timers || []).find((t) => t.running);
       const today = (ti.history || []).filter((x) => new Date(x.bookedAt).toDateString() === new Date().toDateString());
       const mins = today.reduce((s, x) => s + (Number(x.minutes) || 0), 0);
-      return card('zeiten', '#/zeiten', 'Zeiten', hm(mins), 'heute gebucht', [run ? `Läuft: ${esc(run.ticket.number)} ${esc(run.ticket.subject || '')}` : 'Kein Timer läuft', (ti.timers || []).length ? plural(ti.timers.length, 'offener Timer', 'offene Timer') : null], run ? 'run' : '');
+      return card('zeiten', '#/zeiten', 'Time', hm(mins), 'heute gebucht', [run ? `Läuft: ${esc(run.ticket.number)} ${esc(run.ticket.subject || '')}` : 'Kein Timer läuft', (ti.timers || []).length ? plural(ti.timers.length, 'offener Timer', 'offene Timer') : null], run ? 'run' : '');
     })(),
   ];
   $('#home-areas').innerHTML = areas.join('');
@@ -1492,6 +1493,125 @@ function renderOffer() {
 }
 
 // =====================================================================
+// Helpdesk (weclapp-Tickets): Übersicht und Statistik
+const hdState = { view: 'open', user: '', status: '', q: '' };
+const HD_TTL = 60e3;
+async function loadHelpdesk(force = false) {
+  if (!force && state.helpdesk && Date.now() - state.helpdesk.at < HD_TTL) return state.helpdesk.data;
+  const data = await api('/helpdesk');
+  state.helpdesk = { at: Date.now(), data };
+  const b = $('#nav-helpdesk');
+  if (b) { b.hidden = !data.stats.unassigned; b.textContent = data.stats.unassigned; b.title = `${plural(data.stats.unassigned, 'Ticket', 'Tickets')} nicht zugewiesen`; }
+  return data;
+}
+const hdTabs = (active) => `<nav class="subtabs" aria-label="Helpdesk">${[['', 'Übersicht'], ['statistik', 'Statistik']].map(([k, l]) => `<a href="#/helpdesk${k ? `/${k}` : ''}"${k === active ? ' aria-current="page"' : ''}>${l}</a>`).join('')}<a href="#/zeiten">Time</a></nav>`;
+const hdHead = (d, active, title) => `<div class="page-head"><div><div class="eyebrow">Helpdesk · Tickets aus weclapp</div><h1>${title}</h1></div>
+  <div class="page-actions">${hdTabs(active)}<span class="stamp">Stand: ${dateTime(d.generatedAt)}</span><button class="btn ghost small" type="button" id="hd-reload">Aktualisieren</button></div></div>`;
+const days = (x) => (x == null ? '–' : x === 0 ? 'heute' : x === 1 ? '1 Tag' : `${x} Tage`);
+const tLink = (t) => (t.url ? `<a href="${esc(t.url)}" target="_blank" rel="noopener" title="In weclapp öffnen">${esc(t.number || '–')} ↗</a>` : esc(t.number || ''));
+
+async function hdLoad(render) {
+  const seq = navSeq;
+  if (!state.helpdesk) content.innerHTML = '<p class="loading">Lade Tickets aus weclapp …</p>';
+  let d;
+  try { d = await loadHelpdesk(); } catch (e) {
+    if (stale(seq)) return;
+    content.innerHTML = `<div class="banner crit"><div><b>Tickets nicht verfügbar</b>${esc(e.message)}</div></div>`;
+    return;
+  }
+  if (stale(seq)) return;
+  render(d);
+  const rl = $('#hd-reload');
+  if (rl) rl.onclick = async () => { rl.disabled = true; try { await loadHelpdesk(true); } catch { /* Meldung beim nächsten Laden */ } if (!stale(seq)) render(state.helpdesk.data); };
+}
+
+function renderHelpdesk() {
+  hdLoad((d) => {
+    const s = d.stats;
+    const me = String(state.me?.user?.id || '');
+    const VIEWS = [['open', 'Alle offenen', s.open], ['mine', 'Meine', s.mine], ['unassigned', 'Nicht zugewiesen', s.unassigned], ['idle', 'Ohne Bewegung > 7 Tage', s.idle7]];
+    content.innerHTML = `${hdHead(d, '', 'Tickets')}
+      <section class="kpis">
+        <div class="kpi"><div class="label">Offene Tickets</div><div class="value">${s.open}</div><div class="sub">${s.avgAgeDays != null ? `im Schnitt ${nf(s.avgAgeDays)} Tage alt` : 'in weclapp'}</div></div>
+        <div class="kpi ${s.unassigned ? 'warn' : ''}"><div class="label">Nicht zugewiesen</div><div class="value">${s.unassigned}</div><div class="sub">ohne Bearbeiter</div></div>
+        <div class="kpi"><div class="label">Meine</div><div class="value">${s.mine}</div><div class="sub">mir zugewiesen</div></div>
+        <div class="kpi ${s.idle7 ? 'warn' : ''}"><div class="label">Ohne Bewegung</div><div class="value">${s.idle7}</div><div class="sub">seit über 7 Tagen nicht geändert</div></div>
+        <div class="kpi"><div class="label">Neu diese Woche</div><div class="value">${s.newThisWeek ?? '–'}</div><div class="sub">angelegt seit Montag</div></div>
+        <div class="kpi"><div class="label">Erledigt diese Woche</div><div class="value">${s.closedThisWeek}</div><div class="sub">auf erledigt gesetzt</div></div>
+      </section>
+      <div class="toolbar hd-toolbar">
+        <div class="seg" role="group" aria-label="Ansicht">${VIEWS.map(([k, l, c]) => `<button type="button" data-hd-view="${k}" aria-pressed="${hdState.view === k}">${esc(l)} (${c})</button>`).join('')}</div>
+        <select id="hd-user" aria-label="Bearbeiter"><option value="">Alle Bearbeiter</option>${d.users.map((u) => `<option${hdState.user === u ? ' selected' : ''}>${esc(u)}</option>`).join('')}</select>
+        <select id="hd-status" aria-label="Status"><option value="">Alle Status</option>${d.statuses.map((x) => `<option${hdState.status === x.name ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+        <input id="hd-search" class="search" type="search" placeholder="Nummer, Betreff oder Kunde …" value="${esc(hdState.q)}" aria-label="Tickets suchen">
+      </div>
+      <div class="card" id="hd-list"></div>`;
+    const draw = () => {
+      const q = hdState.q.trim().toLowerCase();
+      const rows = d.open.filter((t) => ({ open: true, mine: t.assigneeId === me, unassigned: !t.assigneeId, idle: t.idleDays > 7 })[hdState.view]
+        && (!hdState.user || t.assignee === hdState.user) && (!hdState.status || t.status === hdState.status)
+        && (!q || `${t.number} ${t.subject} ${t.customer}`.toLowerCase().includes(q)));
+      const topRank = Math.max(...d.open.map((t) => t.priorityRank), 0);
+      $('#hd-list').innerHTML = rows.length ? `<div class="card-head"><h2>${plural(rows.length, 'Ticket', 'Tickets')}</h2><span class="muted small">höchste Priorität zuerst, dann am längsten unverändert</span></div>
+        <div class="table-wrap"><table class="hd-table"><thead><tr><th>Nr.</th><th>Betreff</th><th>Kunde</th><th>Status</th><th>Bearbeiter</th><th>Priorität</th>${d.hasCreated ? '<th class="num">Alter</th>' : ''}<th class="num">Letzte Änderung</th></tr></thead><tbody>
+        ${rows.map((t) => `<tr><td class="hd-no">${tLink(t)}</td><td class="wrap">${esc(t.subject)}${t.type ? ` <span class="muted small">${esc(t.type)}</span>` : ''}</td><td class="wrap">${esc(t.customer || '–')}</td><td>${esc(t.status || '–')}</td>
+          <td>${t.assignee ? esc(t.assignee) : chip('warning', 'nicht zugewiesen')}</td><td>${t.priority ? (t.priorityRank === topRank && topRank > 0 ? chip('critical', t.priority) : t.priorityRank >= topRank - 1 && topRank > 1 ? chip('warning', t.priority) : esc(t.priority)) : '–'}</td>
+          ${d.hasCreated ? `<td class="num">${days(t.ageDays)}</td>` : ''}<td class="num">${t.idleDays > 7 ? chip('warning', `vor ${t.idleDays} Tagen`) : esc(days(t.idleDays) === 'heute' ? 'heute' : `vor ${days(t.idleDays)}`)}</td></tr>`).join('')}
+        </tbody></table></div>` : '<p class="empty">Keine Tickets in dieser Auswahl.</p>';
+    };
+    draw();
+    $$('[data-hd-view]').forEach((b) => { b.onclick = () => { hdState.view = b.dataset.hdView; $$('[data-hd-view]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); draw(); }; });
+    $('#hd-user').onchange = (e) => { hdState.user = e.target.value; draw(); };
+    $('#hd-status').onchange = (e) => { hdState.status = e.target.value; draw(); };
+    $('#hd-search').oninput = (e) => { hdState.q = e.target.value; draw(); };
+  });
+}
+
+const hdBars = (rows, empty = 'Keine Daten') => {
+  if (!rows?.length) return `<p class="empty">${esc(empty)}</p>`;
+  const max = Math.max(1, ...rows.map((x) => x.count));
+  return `<div class="aging hd-bars">${rows.map((x) => `<div class="ag-row"><span title="${esc(x.name ?? x.label)}">${esc(x.name ?? x.label)}</span><span class="ag-bar"><i style="width:${(x.count / max) * 100}%"></i></span><span class="num">${x.count}</span></div>`).join('')}</div>`;
+};
+function weekChart(weeks) {
+  const max = Math.max(1, ...weeks.flatMap((w) => [w.created || 0, w.closed]));
+  return `<div class="pairchart" role="img" aria-label="Neue und erledigte Tickets je Woche">${weeks.map((w, i) => `<div class="pc-col" title="${esc(w.label)}: ${w.created ?? '–'} neu, ${w.closed} erledigt">
+    <div class="pc-bars"><i class="prev" style="height:${((w.created || 0) / max) * 100}%"></i><i class="cur" style="height:${(w.closed / max) * 100}%"></i></div><span>${i % 2 === weeks.length % 2 ? '' : esc(w.label.replace('KW ', ''))}</span></div>`).join('')}</div>
+    <div class="pc-legend"><span><i class="prev"></i>neu</span><span><i class="cur"></i>erledigt</span><span class="muted">Kalenderwoche</span></div>`;
+}
+
+function renderHelpdeskStats() {
+  hdLoad((d) => {
+    const s = d.stats;
+    const created12 = d.hasCreated ? s.weeks.reduce((a, w) => a + (w.created || 0), 0) : null;
+    content.innerHTML = `${hdHead(d, 'statistik', 'Helpdesk-Statistik')}
+      <section class="kpis">
+        <div class="kpi"><div class="label">Neu in ${d.weeks} Wochen</div><div class="value">${created12 ?? '–'}</div><div class="sub">${created12 != null ? `Ø ${nf(Math.round((created12 / d.weeks) * 10) / 10)} pro Woche` : 'Anlagedatum fehlt in weclapp'}</div></div>
+        <div class="kpi"><div class="label">Erledigt in ${d.weeks} Wochen</div><div class="value">${s.closed12w}</div><div class="sub">Ø ${nf(Math.round((s.closed12w / d.weeks) * 10) / 10)} pro Woche</div></div>
+        <div class="kpi"><div class="label">Durchlaufzeit</div><div class="value">${s.medianLeadDays != null ? `${nf(s.medianLeadDays)} Tage` : '–'}</div><div class="sub">Median, angelegt bis erledigt</div></div>
+        <div class="kpi"><div class="label">Offen</div><div class="value">${s.open}</div><div class="sub">${s.avgAgeDays != null ? `Ø ${nf(s.avgAgeDays)} Tage alt` : ''}</div></div>
+      </section>
+      <div class="card"><div class="card-head"><h2>Neue und erledigte Tickets je Woche</h2><span class="muted small">letzte ${d.weeks} Wochen</span></div>${weekChart(s.weeks)}
+        ${created12 != null && s.closed12w < created12 ? `<p class="muted small" style="margin:8px 0 0">Es kommen mehr Tickets herein (${created12}), als erledigt werden (${s.closed12w}) – der Rückstand wächst.</p>` : ''}</div>
+      <div class="grid-2" style="margin-top:18px">
+        <div class="card"><div class="card-head"><h2>Offen nach Bearbeiter</h2></div>${hdBars(s.byAssignee, 'Keine offenen Tickets')}</div>
+        <div class="card"><div class="card-head"><h2>Erledigt nach Bearbeiter</h2><span class="muted small">letzte ${d.weeks} Wochen</span></div>${hdBars(s.closedByAssignee, 'Keine erledigten Tickets')}</div>
+      </div>
+      <div class="grid-2" style="margin-top:18px">
+        <div class="card"><div class="card-head"><h2>Offen nach Kunde</h2><span class="muted small">Top 10</span></div>${hdBars(s.byCustomer, 'Keine offenen Tickets')}</div>
+        <div class="card"><div class="card-head"><h2>Alter der offenen Tickets</h2></div>${s.ageBuckets ? hdBars(s.ageBuckets) : '<p class="empty">weclapp liefert kein Anlagedatum.</p>'}</div>
+      </div>
+      <div class="grid-2" style="margin-top:18px">
+        <div class="card"><div class="card-head"><h2>Offen nach Status</h2></div>${hdBars(s.byStatus, 'Keine offenen Tickets')}</div>
+        <div class="card"><div class="card-head"><h2>Offen nach Priorität</h2></div>${hdBars(s.byPriority, 'Keine offenen Tickets')}</div>
+      </div>
+      <div class="card" style="margin-top:18px"><h3>So wird gerechnet</h3><ul class="muted small" style="margin:6px 0 0;padding-left:18px">
+        <li>Grundlage sind alle offenen Tickets und alle, die in den letzten ${d.weeks} Wochen geändert wurden – mit deinen weclapp-Rechten.</li>
+        <li>„Erledigt“ sind Tickets in einem abschließenden Status (z. B. geschlossen, gelöst). Als Erledigungsdatum gilt die letzte Änderung.</li>
+        <li>Durchlaufzeit: Median von „angelegt“ bis „zuletzt geändert“ der erledigten Tickets.</li>
+      </ul></div>`;
+  });
+}
+
 // Zeiten (SIT-Time eingebettet)
 // =====================================================================
 // SIT-Time läuft als eigene App (time.schwaiger-it.at) und wird hier nur angezeigt: immer aktuell,

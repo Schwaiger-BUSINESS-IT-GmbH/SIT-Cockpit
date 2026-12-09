@@ -12,16 +12,19 @@ Live: https://cockpit.schwaiger-it.at · Stand: 03.12.2026
 | Kunden & Geräte | Ampel über Server und Firewalls aller Kunden (Atera), Ticket aus einem Problem, Meldungen je Kunde oder Gerät pausieren |
 | Backups | Wochentabelle je Kunde mit ✓ / ✗, Veeam-Ereignisse mit Beschreibung zum Aufklappen |
 | Security | Herstellermeldungen mit CVEs, betroffene Kunden, Tickets je Kunde anlegen |
+| Helpdesk | Offene weclapp-Tickets: nicht zugewiesen, meine, ohne Bewegung > 7 Tage; Filter nach Bearbeiter, Status, Suche; Link ins Ticket |
+| Helpdesk › Statistik | Neu/erledigt je Woche (12 Wochen), Durchlaufzeit, offen nach Bearbeiter, Kunde, Status, Priorität und Alter |
+| Helpdesk › Time | SIT-Time eingebettet (time.schwaiger-it.at), früher „Zeiten“ |
 | Vertrieb | Kennzahlen: offene Angebote, Auftragseingang, Managed Services pro Monat |
 | Vertrieb › Angebote | Wiedervorlage offener Angebote: nächster Schritt, Chance, Notizen, gewonnen/verloren |
 | Vertrieb › Angebotsboard | Angebot am Tablet beim Kunden, Unterschrift, direkt nach weclapp |
 | Finanzen | Nur Geschäftsführung/Buchhaltung: Kontostand, Forderungen, Umsatz, Wartungsverträge |
-| Zeiten | SIT-Time eingebettet (time.schwaiger-it.at) |
 
 ## Verlauf
 
 | Datum | Änderung |
 |---|---|
+| 09.12.2026 | Neues Menü **Helpdesk**: Ticket-Übersicht (offene weclapp-Tickets, Filter, Link ins Ticket) und Statistik (12 Wochen); „Zeiten“ heißt jetzt **Time** und liegt unter Helpdesk. Zahl im Menü = nicht zugewiesene Tickets (nach dem ersten Öffnen) |
 | 04.12.2026 | Rechnungs- und Auftragslinks auf die weclapp-Schreibweise umgestellt (`/app/sales-invoice/<id>`, `/app/purchase-invoice/<id>`, `/app/sales-order/<id>`) – vorher „not found“ |
 | 04.12.2026 | Finanzen: Liquiditätsvorschau rechnet jetzt mit den tatsächlichen Bankbewegungen der letzten 90 Tage (Ø Eingänge und Ausgänge je Monat, inkl. Gehälter, Miete, Steuern). Grund: rund 200 Eingangsrechnungen 2026 (ca. € 197.000) sind in weclapp nicht als bezahlt abgeglichen und standen alle als fällig in der Vorschau. Fehlt der Abgleich bei mehr als der Hälfte der Rechnungen (älter als 60 Tage), zeigt das Cockpit nur die Eingangsrechnungen der letzten 30 Tage |
 | 04.12.2026 | Finanzen: offene Forderungen nach Alter filtern (auch per Klick auf die Balken), Eingangsrechnungen nach Fälligkeit; Rechnungsnummern öffnen die Rechnung in weclapp. Eingangsrechnungen, die über 90 Tage überfällig sind (meist bezahlt, aber in weclapp nicht abgeglichen), zählen nicht mehr in die Liquiditätsvorschau und werden eigens ausgewiesen; Vorschau zeigt, wie viel davon schon überfällig ist |
@@ -48,6 +51,7 @@ Live: https://cockpit.schwaiger-it.at · Stand: 03.12.2026
 - [ ] **Angebote mit echten Daten prüfen**: Liste ansehen, beim ersten „Verloren“ in weclapp kontrollieren, ob das Angebot auf „abgelehnt“ steht.
 - [ ] **Offene Altangebote abarbeiten**: schon beauftragte als gewonnen markieren (Häkchen „schon über anderen Auftrag/Rechnung beauftragt“) und in weclapp kontrollieren, ob sie auf „angenommen“ stehen.
 - [ ] **„Mit Auftrag“ abarbeiten**: Vertrieb › Angebote › „Mit Auftrag“ – Angebote mit Auftrag auf „angenommen“ setzen; Link zum Auftrag (`…/app/sales-order/<id>`) prüfen.
+- [ ] **Helpdesk mit echten Daten prüfen**: Stimmen offene/erledigte Tickets? Ticketlink (`…/app/ticket/<id>`) anklicken.
 - [ ] **Kontokorrentrahmen in weclapp am Bankkonto eintragen** (derzeit 0) – dann zeigt die Finanzseite den Rahmen neben dem Kontostand.
 - [ ] Optional: **Zahlungsabgleich für Eingangsrechnungen in weclapp** – dann rechnet das Cockpit automatisch wieder mit echten offenen Posten.
 - [ ] **Versionen prüfen**: Werden mehrere Versionen eines Angebots als eine Zeile gezeigt?

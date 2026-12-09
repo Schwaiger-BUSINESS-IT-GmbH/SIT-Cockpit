@@ -169,8 +169,19 @@ export function registerSales(r, { applyFilters, parties, tickets, timeRecords, 
   const hoursPerMonth = { 501: [2.5, 0.5], 502: [10, 1], 503: [3, 3], 505: [1.5, 0.25], 506: [4, 2.5], 507: [2, 1], 508: [3.5, 0.5], 509: [1, 1], 510: [0.25, 0] };
   // Wie SIT-Time: meist auf die Aufgabe eines Tickets gebucht, customerId bleibt dann leer
   for (const partyId of Object.keys(hoursPerMonth)) {
-    tickets.push({ id: `mk${partyId}`, ticketNumber: `T-W${partyId}`, subject: 'Laufende Betreuung', partyId, ticketStatusId: 'betreuung', lastModifiedDate: ago(3) });
+    tickets.push({ id: `mk${partyId}`, ticketNumber: `T-W${partyId}`, subject: 'Laufende Betreuung', partyId, ticketStatusId: 'betreuung', createdDate: ago(330), lastModifiedDate: ago(3) });
     tasks.push({ id: `mt${partyId}`, subject: 'Betreuung', entityReferences: [{ entityId: `mk${partyId}`, entityName: 'ticket' }] });
+  }
+  // Helpdesk-Verlauf: Tickets der letzten 12 Wochen, die meisten erledigt
+  const hdSubjects = ['Passwort zurücksetzen', 'Drucker offline', 'Neuer Benutzer anlegen', 'E-Mail kommt nicht an', 'Laptop langsam', 'Teams-Anruf ohne Ton', 'Zertifikat läuft ab', 'Freigabe auf NAS', 'WLAN im Besprechungsraum', 'Software installieren', 'Handy einrichten', 'Scanner an Mail'];
+  for (let i = 0; i < 48; i++) {
+    const created = ago(1 + ((i * 37) % 83));
+    const open = i % 7 === 0 || (i % 5 === 0 && i % 2 === 0);
+    tickets.push({
+      id: `h${i}`, ticketNumber: `T-${10100 + i}`, subject: hdSubjects[i % hdSubjects.length], partyId: parties[(i * 3) % parties.length].id,
+      ticketStatusId: open ? (i % 3 ? '2' : '1') : '3', assignedUserId: open && !(i % 3) ? null : ['101', '102'][i % 2], ticketPriorityId: ['p1', 'p2', 'p2', 'p3', 'p2', 'p4'][i % 6],
+      createdDate: created, lastModifiedDate: open ? created + ((i % 4) * 864e5) : created + (((i * 13) % 9) * 0.6 + 0.2) * 864e5,
+    });
   }
   for (const [partyId, [h, billable]] of Object.entries(hoursPerMonth)) {
     for (let m = 0; m < 12; m++) {

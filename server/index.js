@@ -7,6 +7,7 @@ import * as atera from './atera.js';
 import * as sales from './sales.js';
 import * as offers from './offers.js';
 import * as tickets from './tickets.js';
+import { helpdesk } from './helpdesk.js';
 import * as custmap from './customermap.js';
 import * as finance from './finance.js';
 import { maintenanceReport } from './maintenance.js';
@@ -157,6 +158,9 @@ api.get('/atera/customers/:id', h(async (req, res) => {
 api.get('/customer-map', h(async (req, res) => res.json(await custmap.mappingOverview(req.session.token))));
 api.get('/customer-map/search', h(async (req, res) => res.json({ parties: await custmap.searchParties(req.session.token, req.query.q) })));
 api.put('/customer-map/:ateraId', h(async (req, res) => res.json(await custmap.setMapping(req.session.token, req.params.ateraId, req.body?.partyId || null, req.session))));
+
+// ---------- Helpdesk: Ticket-Übersicht und Statistik ----------
+api.get('/helpdesk', h(async (req, res) => res.json(await helpdesk(req.session.token, req.session.userId))));
 
 // ---------- Ticket aus einem Atera-Problem ----------
 api.get('/atera-tickets/meta', h(async (req, res) => res.json(await tickets.ticketMeta(req.session.token, req.session.userId))));

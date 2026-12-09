@@ -38,7 +38,7 @@ const tickets = [
   ['T-10236', 'Backup-Fehler NAS', '501', '3', '101'],
 ].map(([ticketNumber, subject, partyId, ticketStatusId, assignedUserId], i) => ({
   id: String(9000 + i), ticketNumber, subject, partyId, ticketStatusId, assignedUserId,
-  lastModifiedDate: now - i * 3600e3,
+  ticketPriorityId: ['p2', 'p3', 'p2', 'p4', 'p2', 'p2'][i], createdDate: now - (i * 4 + 1) * 864e5, lastModifiedDate: now - i * 3600e3,
 }));
 const articles = [
   { id: '701', articleNumber: 'DL-REMOTE', name: 'Remote-Support', articleType: 'SERVICE', active: true },
@@ -176,7 +176,7 @@ r.get('/meta/openapi.json', (req, res) => res.json({ paths: {
   party: P('company', 'customer', 'customerNumber', 'partyType', 'email', 'phone', 'addresses', 'firstName', 'lastName'),
   contract: P('partyId', 'contractStatus', 'contractItems', 'contractNumber'),
   contractItem: P('interval', 'intervalType', 'netAmount', 'unitPrice', 'quantity', 'articleId'),
-  ticket: P('ticketNumber', 'subject', 'partyId', 'contactId', 'ticketStatusId', 'assignedUserId', 'ticketPriorityId', 'ticketTypeId', 'solution', 'lastModifiedDate'),
+  ticket: P('ticketNumber', 'subject', 'partyId', 'contactId', 'ticketStatusId', 'assignedUserId', 'ticketPriorityId', 'ticketTypeId', 'ticketChannelId', 'solution', 'createdDate', 'lastModifiedDate'),
   comment: P('id', 'entityName', 'entityId', 'comment', 'publicComment'),
   article: P('articleNumber', 'name', 'articlePrices', 'active'),
   offerStatusType: { enum: ['OPEN', 'ENTRY_COMPLETED', 'INQUIRED', 'ACCEPTED', 'REJECTED', 'CANCELLED'] },
