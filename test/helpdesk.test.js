@@ -28,6 +28,8 @@ test('Erledigt-Status über internen Typ, Namen oder ID', () => {
   assert.equal(hd.isClosedStatus({ id: '3', name: 'Fertig', internalTicketStatus: 'CLOSED' }), true);
   assert.equal(hd.isClosedStatus({ id: '9', name: 'Geschlossen' }), true);
   assert.equal(hd.isClosedStatus({ id: '2', name: 'In Bearbeitung', internalTicketStatus: 'ASSIGNED' }), false);
+  assert.equal(hd.isClosedStatus({ id: '7', name: 'Gelöst', internalTicketStatus: 'CUSTOM' }), true);
+  assert.equal(hd.isClosedStatus({ id: '8', name: 'Wartend', internalTicketStatus: 'WAITING' }), false);
   assert.equal(hd.isClosedStatus(undefined), false);
 });
 

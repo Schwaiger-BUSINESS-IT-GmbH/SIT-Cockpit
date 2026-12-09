@@ -1535,7 +1535,7 @@ function renderHelpdesk() {
         <div class="kpi"><div class="label">Offene Tickets</div><div class="value">${s.open}</div><div class="sub">${s.avgAgeDays != null ? `im Schnitt ${nf(s.avgAgeDays)} Tage alt` : 'in weclapp'}</div></div>
         <div class="kpi ${s.unassigned ? 'warn' : ''}"><div class="label">Nicht zugewiesen</div><div class="value">${s.unassigned}</div><div class="sub">ohne Bearbeiter</div></div>
         <div class="kpi"><div class="label">Meine</div><div class="value">${s.mine}</div><div class="sub">mir zugewiesen</div></div>
-        <div class="kpi ${s.idle7 ? 'warn' : ''}"><div class="label">Ohne Bewegung</div><div class="value">${s.idle7}</div><div class="sub">seit über 7 Tagen nicht geändert</div></div>
+        <div class="kpi ${s.idle7 ? 'warn' : ''}"><div class="label">Ohne Bewegung</div><div class="value">${s.idle7}</div><div class="sub">über 7 Tage nicht geändert${s.waiting ? ` · ${s.waiting} wartend nicht mitgezählt` : ''}</div></div>
         <div class="kpi"><div class="label">Neu diese Woche</div><div class="value">${s.newThisWeek ?? '–'}</div><div class="sub">angelegt seit Montag</div></div>
         <div class="kpi"><div class="label">Erledigt diese Woche</div><div class="value">${s.closedThisWeek}</div><div class="sub">auf erledigt gesetzt</div></div>
       </section>
@@ -1548,7 +1548,7 @@ function renderHelpdesk() {
       <div class="card" id="hd-list"></div>`;
     const draw = () => {
       const q = hdState.q.trim().toLowerCase();
-      const rows = d.open.filter((t) => ({ open: true, mine: t.assigneeId === me, unassigned: !t.assigneeId, idle: t.idleDays > 7 })[hdState.view]
+      const rows = d.open.filter((t) => ({ open: true, mine: t.assigneeId === me, unassigned: !t.assigneeId, idle: t.idleDays > 7 && !/WAIT/i.test(t.statusType || '') })[hdState.view]
         && (!hdState.user || t.assignee === hdState.user) && (!hdState.status || t.status === hdState.status)
         && (!q || `${t.number} ${t.subject} ${t.customer}`.toLowerCase().includes(q)));
       const topRank = Math.max(...d.open.map((t) => t.priorityRank), 0);
@@ -1556,7 +1556,7 @@ function renderHelpdesk() {
         <div class="table-wrap"><table class="hd-table"><thead><tr><th>Nr.</th><th>Betreff</th><th>Kunde</th><th>Status</th><th>Bearbeiter</th><th>Priorität</th>${d.hasCreated ? '<th class="num">Alter</th>' : ''}<th class="num">Letzte Änderung</th></tr></thead><tbody>
         ${rows.map((t) => `<tr><td class="hd-no">${tLink(t)}</td><td class="wrap">${esc(t.subject)}${t.type ? ` <span class="muted small">${esc(t.type)}</span>` : ''}</td><td class="wrap">${esc(t.customer || '–')}</td><td>${esc(t.status || '–')}</td>
           <td>${t.assignee ? esc(t.assignee) : chip('warning', 'nicht zugewiesen')}</td><td>${t.priority ? (t.priorityRank === topRank && topRank > 0 ? chip('critical', t.priority) : t.priorityRank >= topRank - 1 && topRank > 1 ? chip('warning', t.priority) : esc(t.priority)) : '–'}</td>
-          ${d.hasCreated ? `<td class="num">${days(t.ageDays)}</td>` : ''}<td class="num">${t.idleDays > 7 ? chip('warning', `vor ${t.idleDays} Tagen`) : esc(days(t.idleDays) === 'heute' ? 'heute' : `vor ${days(t.idleDays)}`)}</td></tr>`).join('')}
+          ${d.hasCreated ? `<td class="num">${days(t.ageDays)}</td>` : ''}<td class="num">${t.idleDays > 7 && !/WAIT/i.test(t.statusType || '') ? chip('warning', `vor ${t.idleDays} Tagen`) : esc(days(t.idleDays) === 'heute' ? 'heute' : `vor ${days(t.idleDays)}`)}</td></tr>`).join('')}
         </tbody></table></div>` : '<p class="empty">Keine Tickets in dieser Auswahl.</p>';
     };
     draw();

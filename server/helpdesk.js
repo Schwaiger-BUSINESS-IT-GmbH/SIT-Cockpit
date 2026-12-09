@@ -13,6 +13,9 @@ const WEEKS = 12;
 const byPos = (a, b) => (Number(a.positionNumber) || 0) - (Number(b.positionNumber) || 0);
 // interne weclapp-Statustypen, die als erledigt gelten
 const CLOSED_TYPES = /CLOSED|SOLVED|DONE|RESOLVED|CANCEL|REJECT/i;
+// zusätzlich über den Namen (z. B. „Gelöst“, falls der interne Typ fehlt)
+const CLOSED_NAMES = /^(gelöst|geloest|erledigt|abgeschlossen|geschlossen|storniert|solved|resolved|closed|done)$/i;
+const WAITING_TYPES = /WAIT/i;
 
 // Felder, die wir gern hätten – geschickt werden nur die, die der Mandant kennt
 const WANTED = ['id', 'ticketNumber', 'subject', 'partyId', 'ticketStatusId', 'assignedUserId', 'ticketPriorityId', 'ticketTypeId', 'ticketChannelId', 'createdDate', 'lastModifiedDate'];
@@ -43,6 +46,7 @@ export function isClosedStatus(s) {
   if (!s) return false;
   if (config.hiddenTicketStatusIds.includes(String(s.id))) return true;
   if (s.internalTicketStatus && CLOSED_TYPES.test(s.internalTicketStatus)) return true;
+  if (CLOSED_NAMES.test(String(s.name || '').trim())) return true;
   const re = config.hiddenStatusPattern ? new RegExp(config.hiddenStatusPattern, 'i') : null;
   return Boolean(re && re.test(s.name || ''));
 }
@@ -88,7 +92,9 @@ export function helpdeskStats(tickets, { now = Date.now(), userId = '' } = {}) {
     open: open.length,
     unassigned: open.filter((t) => !t.assigneeId).length,
     mine: userId ? open.filter((t) => t.assigneeId === String(userId)).length : 0,
-    idle7: open.filter((t) => now - t.modified > 7 * D).length,
+    // wartende Tickets (z. B. auf Kunde) zählen nicht als liegengeblieben
+    idle7: open.filter((t) => now - t.modified > 7 * D && !WAITING_TYPES.test(t.statusType || '')).length,
+    waiting: open.filter((t) => WAITING_TYPES.test(t.statusType || '')).length,
     newThisWeek: hasCreated ? tickets.filter((t) => t.created >= thisWeek).length : null,
     closedThisWeek: closed.filter((t) => t.modified >= thisWeek).length,
     closed12w: closed.length,
@@ -151,7 +157,7 @@ export async function helpdesk(token, userId, now = Date.now()) {
     hasCreated: tickets.some((t) => t.created),
     stats: helpdeskStats(tickets, { now, userId }),
     open,
-    statuses: statuses.filter((s) => !isClosedStatus(s)).sort(byPos).map((s) => ({ id: String(s.id), name: s.name })),
+    statuses: statuses.filter((s) => !isClosedStatus(s)).sort(byPos).map((s) => ({ id: String(s.id), name: s.name, type: s.internalTicketStatus || '' })),
     priorities: prioSorted.map((p) => p.name),
     users: [...new Set(open.map((t) => t.assignee).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de')),
   };
