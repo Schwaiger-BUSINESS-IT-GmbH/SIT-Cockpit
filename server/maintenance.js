@@ -65,21 +65,26 @@ export function currentPrice(prices, now = Date.now()) {
   return valid.length ? n(valid[0].price) : null;
 }
 
-/** Einkaufspreise je Artikel: primäre Bezugsquelle, sonst günstigste, sonst Kalkulationspreis */
+/** IDs der Bezugsquellen, auf die ein Artikel verweist */
+const sourceRefs = (a) => [...new Set([a.primarySupplySourceId, ...(a.supplySources || []).map((x) => x.articleSupplySourceId || x.id)].filter(Boolean).map(String))];
+
+/**
+ * Einkaufspreise je Artikel: primäre Bezugsquelle, sonst günstigste, sonst Kalkulationspreis.
+ * weclapp lässt /articleSupplySource nicht nach articleId filtern – die Bezugsquellen werden
+ * daher über die IDs geholt, auf die der Artikel selbst verweist (primarySupplySourceId, supplySources).
+ */
 async function purchasePrices(token, articles, now) {
-  const ids = articles.map((a) => String(a.id));
-  const sources = [];
-  for (let i = 0; i < ids.length; i += 100) {
-    sources.push(...await get(token, '/articleSupplySource', { 'articleId-in': JSON.stringify(ids.slice(i, i + 100)), properties: 'id,articleId,articlePrices', pageSize: 1000 }));
+  const priceById = {};
+  for (const a of articles) for (const x of a.supplySources || []) {
+    if (x.articlePrices) priceById[String(x.articleSupplySourceId || x.id)] = currentPrice(x.articlePrices, now);
   }
-  const byArticle = {};
-  for (const s of sources) (byArticle[s.articleId] ||= []).push({ id: String(s.id), price: currentPrice(s.articlePrices, now) });
+  const need = articles.flatMap(sourceRefs).filter((id) => !(id in priceById));
+  for (const s of await byIds(token, '/articleSupplySource', need, 'id,articlePrices')) priceById[String(s.id)] = currentPrice(s.articlePrices, now);
   const out = {}, stats = { articles: articles.length, withSource: 0, fromSource: 0, fromCalc: 0, none: 0 };
   for (const a of articles) {
-    const list = byArticle[a.id] || [];
+    const list = sourceRefs(a).filter((id) => id in priceById).map((id) => ({ id, price: priceById[id] }));
     if (list.length) stats.withSource++;
-    const refs = new Set([a.primarySupplySourceId, ...(a.supplySources || []).flatMap((x) => [x.articleSupplySourceId, x.id])].filter(Boolean).map(String));
-    const primary = list.find((x) => refs.has(x.id) && x.price != null && String(a.primarySupplySourceId) === x.id)?.price;
+    const primary = list.find((x) => x.price != null && String(a.primarySupplySourceId) === x.id)?.price;
     const anyPrices = list.map((x) => x.price).filter((p) => p != null);
     const calc = currentPrice((a.articleCalculationPrices || []).filter((p) => !p.articleCalculationPriceType || p.articleCalculationPriceType === 'CALCULATION_PRICE'), now);
     const p = primary ?? (anyPrices.length ? Math.min(...anyPrices) : null);

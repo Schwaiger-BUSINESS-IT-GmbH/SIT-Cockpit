@@ -159,10 +159,12 @@ export function registerSales(r, { applyFilters, parties, tickets, timeRecords, 
   // Einkaufspreise (Bezugsquellen) für Lizenz-Artikel; Dienstleistungen haben keinen
   const supplySources = [['800', 11], ['801', 8.5], ['802', 6], ['805', 62], ['806', 98], ['807', 175]].map(([articleId, price], i) => {
     const a = articles.find((x) => x.id === articleId);
-    // wie in echtem weclapp: nicht jeder Artikel verweist selbst auf seine Bezugsquelle
-    if (i % 2 === 0) { a.supplySources = [{ id: `ss${i}`, articleSupplySourceId: `as${i}` }]; a.primarySupplySourceId = `as${i}`; }
+    // wie in echtem weclapp: der Artikel verweist auf seine Bezugsquellen (mal primär, mal nur in der Liste);
+    // die Bezugsquelle selbst hat kein articleId-Feld
+    a.supplySources = [{ id: `ss${i}`, articleSupplySourceId: `as${i}` }];
+    if (i % 2 === 0) a.primarySupplySourceId = `as${i}`;
     a.articleType = 'STORABLE';
-    return { id: `as${i}`, articleId, supplierId: 's1', articlePrices: [{ price: String(price), priceScaleValue: '1', startDate: ago(500) }] };
+    return { id: `as${i}`, supplierId: 's1', articlePrices: [{ price: String(price), priceScaleValue: '1', startDate: ago(500) }] };
   });
 
   // Zeitbuchungen je Kunde über das letzte Jahr (Lang & Partner bewusst sehr betreuungsintensiv)
@@ -266,7 +268,11 @@ export function registerSales(r, { applyFilters, parties, tickets, timeRecords, 
   r.get('/salesInvoice', list(salesInvoices));
   r.get('/contract', list(contracts));
   r.get('/contractType', list(contractTypes));
-  r.get('/articleSupplySource', list(supplySources));
+  r.get('/articleSupplySource', (req, res, next) => {
+    const bad = Object.keys(req.query).find((k) => /^articleId/.test(k));
+    if (bad) return res.status(400).json({ title: 'Bad Request', detail: `unexpected filter property: ${bad}` });
+    next();
+  }, list(supplySources));
   r.get('/purchaseInvoice', list(purchaseInvoices));
   r.get('/bankAccount', list(bankAccounts));
   r.get('/bankTransaction', list(bankTransactions));

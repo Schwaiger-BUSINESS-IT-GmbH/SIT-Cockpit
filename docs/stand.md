@@ -24,6 +24,7 @@ Live: https://cockpit.schwaiger-it.at · Stand: 03.12.2026
 
 | Datum | Änderung |
 |---|---|
+| 17.12.2026 | Wartungsverträge: Einkaufspreise kamen aus weclapp gar nicht an, weil weclapp die Bezugsquellen nicht nach Artikel filtern lässt („unexpected filter property: articleId“). Alle Artikel standen deshalb unter „Artikel ohne Einkaufspreis“. Die Bezugsquellen werden jetzt über die Verweise am Artikel geholt (primäre Bezugsquelle bzw. Liste der Bezugsquellen) |
 | 09.12.2026 | Neues Menü **Helpdesk**: Ticket-Übersicht (offene weclapp-Tickets, Filter, Link ins Ticket) und Statistik (12 Wochen); „Zeiten“ heißt jetzt **Time** und liegt unter Helpdesk. Zahl im Menü = nicht zugewiesene Tickets (nach dem ersten Öffnen) |
 | 04.12.2026 | Rechnungs- und Auftragslinks auf die weclapp-Schreibweise umgestellt (`/app/sales-invoice/<id>`, `/app/purchase-invoice/<id>`, `/app/sales-order/<id>`) – vorher „not found“ |
 | 04.12.2026 | Finanzen: Liquiditätsvorschau rechnet jetzt mit den tatsächlichen Bankbewegungen der letzten 90 Tage (Ø Eingänge und Ausgänge je Monat, inkl. Gehälter, Miete, Steuern). Grund: rund 200 Eingangsrechnungen 2026 (ca. € 197.000) sind in weclapp nicht als bezahlt abgeglichen und standen alle als fällig in der Vorschau. Fehlt der Abgleich bei mehr als der Hälfte der Rechnungen (älter als 60 Tage), zeigt das Cockpit nur die Eingangsrechnungen der letzten 30 Tage |
@@ -56,7 +57,7 @@ Live: https://cockpit.schwaiger-it.at · Stand: 03.12.2026
 - [ ] Optional: **Zahlungsabgleich für Eingangsrechnungen in weclapp** – dann rechnet das Cockpit automatisch wieder mit echten offenen Posten.
 - [ ] **Versionen prüfen**: Werden mehrere Versionen eines Angebots als eine Zeile gezeigt?
 - [ ] **Im Echtbetrieb noch nicht angesehen**: Meldungen pausieren, Security-Tickets an echte weclapp-Kunden, SIT-Time-Einbettung mit Microsoft-Anmeldung.
-- [ ] **Einkaufspreise an den weclapp-Artikeln pflegen**, sonst ist die Rentabilität der Wartungsverträge unvollständig.
+- [ ] **Liste „Artikel ohne Einkaufspreis“ nach dem Deploy vom 17.12. prüfen**: Dort sollten nur noch Artikel stehen, die in weclapp wirklich keine Bezugsquelle mit gültigem Preis haben. Diese Preise dann in weclapp nachpflegen.
 - [ ] **Stunden der Wartungsverträge stichprobenartig prüfen** (Finanzen → Wartungsverträge).
 - [ ] Optional: In Atera für Veeam, Ereignis-ID 190 die Stufe **„Information“** mitüberwachen. Dann zeigen die Backups echte Erfolgs-Haken statt „kein Fehler gemeldet“.
 - [ ] Aufräumen: Deploy-Key bzw. GitHub-Secret `SIT_TIME_DEPLOY_KEY` löschen, falls angelegt (wird nicht mehr gebraucht).
