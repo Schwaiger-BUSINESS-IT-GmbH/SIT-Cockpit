@@ -514,6 +514,18 @@ function schemaProps(doc, schema, seen = new Set()) {
   for (const part of [...(schema.allOf || []), ...(schema.oneOf || []), ...(schema.anyOf || [])]) out = { ...schemaProps(doc, part, seen), ...out };
   return out;
 }
+/** Diagnose: Felder (mit Typ) einer Entität und Pfade, deren Name auf das Muster passt */
+export async function schemaDebug(token, entities, pathPattern) {
+  const doc = await openapi(token);
+  const schemas = doc.components?.schemas || doc.definitions || {};
+  const fields = {};
+  for (const e of entities) {
+    const key = Object.keys(schemas).find((k) => k.toLowerCase() === e.toLowerCase());
+    fields[e] = key ? propSummary(doc, schemaProps(doc, schemas[key])) : null;
+  }
+  const paths = Object.keys(doc.paths || {}).filter((p) => pathPattern.test(p));
+  return { fields, paths };
+}
 /** Feldnamen einer Entität laut openapi.json des Mandanten (z. B. 'quotation'); null, wenn nicht lesbar */
 export async function entityFields(token, entity) {
   const doc = await openapi(token);

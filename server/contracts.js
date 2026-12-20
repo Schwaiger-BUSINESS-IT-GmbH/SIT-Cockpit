@@ -50,4 +50,10 @@ export async function contractsOfParty(userToken, partyId) {
   return (await activeContracts(userToken)).filter((c) => String(c.partyId) === String(partyId));
 }
 
+/** Diagnose: ein Vertrag roh aus weclapp (alle Felder), gesucht über die Vertragsnummer */
+export async function contractRaw(userToken, number) {
+  const token = config.weclappContractsToken || userToken;
+  return unwrap(await request(token, 'GET', '/contract', { query: { 'contractNumber-eq': String(number), pageSize: 5 } }));
+}
+
 export const usesServiceToken = () => Boolean(config.weclappContractsToken);
