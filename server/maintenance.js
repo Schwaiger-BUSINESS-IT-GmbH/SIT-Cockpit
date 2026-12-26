@@ -116,6 +116,31 @@ async function attributeRecords(token, records) {
   return stats;
 }
 
+/**
+ * Stundenkontingente (weclapp /serviceQuota): eigener Datensatz je Kunde, NICHT Teil des Vertrags.
+ * Verbraucht = alle Zeitbuchungen, die auf das Kontingent verweisen (timeRecord.serviceQuotaId),
+ * über die gesamte Laufzeit. Geschlossene Kontingente nur, wenn sie im Zeitraum noch gültig waren.
+ */
+export async function serviceQuotas(token, { from, now = Date.now() }) {
+  const rows = (await all(token, '/serviceQuota', {}))
+    .filter((q) => q.status === 'OPEN' || !n(q.validUntilDate) || n(q.validUntilDate) >= from);
+  const used = {};
+  const ids = rows.map((q) => String(q.id));
+  for (let i = 0; i < ids.length; i += 100) {
+    const recs = await all(token, '/timeRecord', { 'serviceQuotaId-in': JSON.stringify(ids.slice(i, i + 100)), properties: 'id,serviceQuotaId,durationSeconds,billableDurationSeconds' });
+    for (const r of recs) used[r.serviceQuotaId] = (used[r.serviceQuotaId] || 0) + n(r.billableDurationSeconds ?? r.durationSeconds) / 3600;
+  }
+  return rows.map((q) => {
+    const total = n(q.quantitySeconds) / 3600, u = used[q.id] || 0;
+    const until = n(q.validUntilDate) || null;
+    return {
+      id: String(q.id), partyId: String(q.customerId), number: q.serviceQuotaNumber || '', name: q.name || 'Stundenkontingent',
+      open: q.status === 'OPEN', validFrom: n(q.validFromDate) || null, validUntil: until, expired: Boolean(until && until < now),
+      total: r2(total), used: r2(u), remaining: r2(total - u), usedPct: total ? Math.round((u / total) * 100) : null,
+    };
+  }).sort((a, b) => Number(b.open) - Number(a.open) || (b.usedPct ?? 0) - (a.usedPct ?? 0));
+}
+
 export async function maintenanceReport(token, { months = 12, rate, type = '', hours = 'nonbillable', now = Date.now() } = {}) {
   months = [3, 6, 12, 24].includes(Number(months)) ? Number(months) : 12;
   rate = Number.isFinite(Number(rate)) && Number(rate) > 0 ? Number(rate) : config.internalHourlyCost;
@@ -153,10 +178,14 @@ export async function maintenanceReport(token, { months = 12, rate, type = '', h
   // Stunden im Zeitraum, alle Kunden (auch für „ohne Vertrag“)
   let records = [], hoursError = null, hourStats = null;
   try {
-    records = await all(token, '/timeRecord', { 'startDate-ge': from, properties: 'id,customerId,ticketId,taskId,salesOrderId,salesInvoiceId,billableInvoiceStatus,startDate,durationSeconds,billable,billableDurationSeconds' });
+    records = await all(token, '/timeRecord', { 'startDate-ge': from, properties: 'id,customerId,ticketId,taskId,salesOrderId,salesInvoiceId,serviceQuotaId,billableInvoiceStatus,startDate,durationSeconds,billable,billableDurationSeconds' });
     hourStats = await attributeRecords(token, records);
     records = records.filter((r) => r.customerId);
   } catch (e) { hoursError = errText(e); notes.push(`Zeitbuchungen nicht lesbar (${hoursError}) – Stundenkosten fehlen.`); }
+
+  // Stundenkontingente
+  let quotas = [], quotaError = null;
+  try { quotas = await serviceQuotas(token, { from, now }); } catch (e) { quotaError = errText(e); notes.push(`Stundenkontingente nicht lesbar (${quotaError}).`); }
 
   // ---------- Kunden mit Vertrag ----------
   const byParty = new Map();
@@ -209,6 +238,7 @@ export async function maintenanceReport(token, { months = 12, rate, type = '', h
   }
 
   // Stunden je Kunde – bei Vertragskunden erst ab Vertragsbeginn, damit Ertrag und Aufwand denselben Zeitraum haben
+  // Auf ein Stundenkontingent gebuchte Stunden sind über den Kontingent-Auftrag bezahlt und zählen nicht gegen den Vertrag.
   // Vom Vertrag abgedeckt = nie fakturiert. Verrechenbare Stunden der letzten 45 Tage ohne Rechnung
   // sind vermutlich nur noch nicht abgerechnet ("offen") und zählen nicht gegen den Vertrag.
   const hoursByParty = {};
@@ -216,11 +246,12 @@ export async function maintenanceReport(token, { months = 12, rate, type = '', h
     const e = byParty.get(String(r.customerId));
     const since = e ? (e.serviceSince ?? e.since) : from;
     if (n(r.startDate) < since) continue;
-    const h = (hoursByParty[r.customerId] ||= { total: 0, invoiced: 0, open: 0, covered: 0 });
+    const h = (hoursByParty[r.customerId] ||= { total: 0, quota: 0, invoiced: 0, open: 0, covered: 0 });
     const dur = n(r.durationSeconds) / 3600;
     const billable = n(r.billableDurationSeconds ?? (r.billable ? r.durationSeconds : 0)) / 3600;
     h.total += dur;
-    if (r.salesInvoiceId || r.billableInvoiceStatus === 'INVOICED' || r.billableInvoiceStatus === 'PARTLY_INVOICED') h.invoiced += dur;
+    if (r.serviceQuotaId) h.quota += dur;
+    else if (r.salesInvoiceId || r.billableInvoiceStatus === 'INVOICED' || r.billableInvoiceStatus === 'PARTLY_INVOICED') h.invoiced += dur;
     else if (billable > 0 && now - n(r.startDate) < 45 * D) h.open += dur;
     else h.covered += dur;
   }
@@ -251,7 +282,7 @@ export async function maintenanceReport(token, { months = 12, rate, type = '', h
   const withoutIds = [...candidates.keys()].filter((id) => !byParty.has(id));
 
   // Namen
-  const parties = await byIds(token, '/party', [...byParty.keys(), ...withoutIds], 'id,company,firstName,lastName,customerNumber,customer').catch(() => []);
+  const parties = await byIds(token, '/party', [...byParty.keys(), ...withoutIds, ...quotas.map((q) => q.partyId)], 'id,company,firstName,lastName,customerNumber,customer').catch(() => []);
   const party = Object.fromEntries(parties.map((p) => [String(p.id), p]));
 
   const customers = [...byParty.values()].map((e) => {
@@ -262,6 +293,7 @@ export async function maintenanceReport(token, { months = 12, rate, type = '', h
     const margin = e.revenue - e.licenseCost - laborCost;
     return {
       partyId: e.partyId, since: e.since > from ? e.since : null, carriesHours: e.serviceSince != null, name: party[e.partyId] ? partyName(party[e.partyId]) : `Kunde ${e.partyId}`, number: party[e.partyId]?.customerNumber || '',
+      quotas: quotas.filter((q) => q.partyId === e.partyId), hoursQuota: r2(h?.quota || 0),
       contracts: e.contracts, monthly: r2(e.monthly), monthlyCost: r2(e.monthlyCost),
       revenue: r2(e.revenue), licenseCost: r2(e.licenseCost),
       hoursTotal: r2(h?.total || 0), hoursInvoiced: r2(h?.invoiced || 0), hoursOpen: r2(h?.open || 0), hoursCounted: r2(hoursCounted), laborCost: r2(laborCost),
@@ -299,6 +331,7 @@ export async function maintenanceReport(token, { months = 12, rate, type = '', h
     'Ertrag = wiederkehrender Vertragswert (netto), anteilig für die Laufzeit im Zeitraum. Einmalige Positionen zählen nicht.',
     'Lizenzkosten = Kostenpositionen im weclapp-Vertrag; fehlen diese, Menge × Einkaufspreis des Artikels (Bezugsquelle, sonst Kalkulationspreis).',
     'Stunden tragen nur Verträge mit eigener Leistung: Dienstleistungsartikel ohne Einkaufspreis oder Artikel/Kategorie mit „Wartung“ im Namen. Reine Lizenz- und Aboverträge zeigen nur die Lizenzmarge.',
+    'Stundenkontingente sind in weclapp eigene Datensätze und stehen nicht im Vertrag. Verbraucht = alle Zeitbuchungen auf das Kontingent. Diese Stunden sind über den Kontingent-Auftrag bezahlt und zählen deshalb nicht als Vertragsaufwand; der Verkaufserlös des Kontingents ist im Ertrag nicht enthalten.',
     countAll
       ? `Stundenkosten = alle beim Kunden gebuchten Stunden × ${rate} €/h.`
       : `Stundenkosten = nie fakturierte Stunden × ${rate} €/h. Fakturierte Stunden zählen nicht; verrechenbare Stunden der letzten 45 Tage ohne Rechnung gelten als „noch offen“ und zählen ebenfalls nicht.`,
@@ -316,6 +349,8 @@ export async function maintenanceReport(token, { months = 12, rate, type = '', h
   return {
     generatedAt: now, period: { from, to: now, months }, rate, hours: countAll ? 'all' : 'unbilled',
     types: types.map((t) => ({ ...t, count: typeCounts[t.id] || 0 })).filter((t) => t.count || t.active), selectedType: type ? String(type) : '',
-    hoursError, articleError, totals, customers, without, notes, diag, missingPrices: missing,
+    hoursError, articleError, quotaError, totals, customers,
+    quotas: quotas.map((q) => ({ ...q, customer: party[q.partyId] ? partyName(party[q.partyId]) : `Kunde ${q.partyId}`, customerNumber: party[q.partyId]?.customerNumber || '' })),
+    without, notes, diag, missingPrices: missing,
   };
 }

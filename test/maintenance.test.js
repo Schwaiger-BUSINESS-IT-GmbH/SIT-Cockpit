@@ -82,6 +82,19 @@ test('Auswertung: Kostenpositionen vor Einkaufspreis, Stunden ab Vertragsbeginn,
   assert.ok(!without.includes('501'));
 });
 
+test('Stundenkontingent: verbraucht aus Zeitbuchungen, zählt nicht als offen oder Vertragsaufwand', async () => {
+  const r = await m.maintenanceReport('demo-max', { months: 12, rate: 60 });
+  assert.equal(r.quotaError, null);
+  assert.deepEqual(r.quotas.map((q) => q.id), ['sq1']); // altes, geschlossenes Kontingent fehlt
+  const q = r.quotas[0];
+  assert.deepEqual([q.total, q.used, q.remaining, q.usedPct], [10, 2.5, 7.5, 25]);
+  const hofer = r.customers.find((c) => c.partyId === '510');
+  assert.equal(hofer.quotas.length, 1);
+  assert.equal(hofer.hoursQuota, 2.5);
+  assert.equal(hofer.hoursCounted, 0);
+  assert.equal(hofer.hoursOpen, 0); // verrechenbar, jung, ohne Rechnung – aber Kontingent
+});
+
 test('Filter Vertragstyp und Stundensatz', async () => {
   const r = await m.maintenanceReport('demo-max', { type: 't1', rate: 100, hours: 'all' });
   assert.equal(r.selectedType, 't1');

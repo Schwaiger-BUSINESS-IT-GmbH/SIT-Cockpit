@@ -884,9 +884,11 @@ async function renderContracts() {
     return `<div class="costbar" title="Lizenzen ${eur0(c.licenseCost)} · Stunden ${eur0(c.laborCost)} · Ertrag ${eur0(c.revenue)}"><i class="lic" style="width:${w(c.licenseCost)}"></i><i class="lab" style="width:${w(c.laborCost)}"></i>${c.margin > 0 ? `<i class="mar" style="width:${w(c.margin)}"></i>` : ''}${c.margin < 0 ? `<b class="rev" style="left:${w(c.revenue)}"></b>` : ''}</div>`;
   };
   const contractLine = (k) => `<li><b>${esc(k.number || k.name || 'Vertrag')}</b>${k.name && k.number ? ` ${esc(k.name)}` : ''} ${k.types.map((x) => chip('neutral', x)).join(' ')}
-    <span class="muted">· ${eur0(k.monthly)}/Monat · seit ${date(k.start)}${k.unlimited ? ' · unbefristet' : ` · bis ${date(k.end)}`}${k.costSource === 'vertrag' ? ' · Kosten aus Vertrag' : ''}${k.carriesHours ? '' : ' · nur Lizenzen, keine Stunden'}</span>
+    <span class="muted">· ${eur0(k.monthly)}/Monat · seit ${date(k.start)}${k.unlimited ? ' · unbefristet' : ` · bis ${date(k.end)}`}${k.costSource === 'vertrag' ? ' · Kosten aus Vertrag' : ''}${k.carriesHours ? '' : ' · nur Lizenzen, keine Stunden im Vertrag'}</span>
     ${k.termination && k.termination > Date.now() && k.termination < soon ? ` ${chip('neutral', `kündbar bis ${date(k.termination)}`)}` : ''}
     <ul>${k.items.map((it) => `<li>${nf(it.quantity)} × ${esc(it.title)} <span class="muted">${eur(it.monthly)}/Monat${it.purchase != null ? ` · EK ${eur(it.purchase)}` : ''}</span>${it.service ? ` ${chip('neutral', 'Leistung')}` : it.purchase == null && k.costSource !== 'vertrag' ? ` ${chip('neutral', 'kein EK')}` : ''}</li>`).join('')}</ul></li>`;
+  const quotaText = (q) => `${hours(q.used)} von ${hours(q.total)} verbraucht · ${q.remaining < 0 ? `${hours(-q.remaining)} überzogen` : `${hours(q.remaining)} übrig`}`;
+  const quotaChip = (q) => (!q.open ? chip('neutral', 'geschlossen') : q.expired ? chip('warning', 'abgelaufen') : q.remaining <= 0 ? chip('critical', 'aufgebraucht') : q.usedPct >= 80 ? chip('warning', 'fast aufgebraucht') : '');
   const typeName = d.types.find((x) => x.id === d.selectedType)?.name;
   content.innerHTML = `
     <div class="page-head"><div><div class="eyebrow">Finanzen · nur Gruppe Finanzen</div><h1>Wartungsverträge</h1></div>
@@ -910,11 +912,11 @@ async function renderContracts() {
       <div class="ct-legend muted small"><span><i class="lic"></i>Lizenzen</span><span><i class="lab"></i>Stunden</span><span><i class="mar"></i>Deckungsbeitrag</span><span><b class="rev"></b>Ertrag (wenn Kosten darüber)</span></div>
       ${d.customers.length ? `<div class="table-wrap"><table class="ct-table"><thead><tr><th>Kunde</th><th class="num">Monatlich</th><th class="num">Ertrag</th><th class="num">Lizenzen</th><th class="num">Stunden</th><th class="num">Stundenkosten</th><th class="num">Deckungsbeitrag</th><th class="num" title="Ertrag abzüglich Lizenzen je geleisteter Stunde">€ je Stunde</th><th class="ct-barcol">Verteilung</th></tr></thead><tbody>
         ${d.customers.map((c) => `<tr>
-          <td class="wrap"><details><summary><b>${esc(c.name)}</b> <span class="muted small">${esc(c.number)}</span>${c.since ? `<div class="muted small">Vertrag seit ${date(c.since)} – gerechnet ab dann</div>` : ''}</summary><ul class="ct-contracts">${c.contracts.map(contractLine).join('')}</ul></details></td>
+          <td class="wrap"><details><summary><b>${esc(c.name)}</b> <span class="muted small">${esc(c.number)}</span>${c.since ? `<div class="muted small">Vertrag seit ${date(c.since)} – gerechnet ab dann</div>` : ''}</summary><ul class="ct-contracts">${c.contracts.map(contractLine).join('')}${(c.quotas || []).map((q) => `<li><b>Stundenkontingent ${esc(q.number)}</b> ${esc(q.name)} <span class="muted">· ${quotaText(q)}${q.validUntil ? ` · gültig bis ${date(q.validUntil)}` : ''}</span> ${quotaChip(q)}</li>`).join('')}</ul></details></td>
           <td class="num">${eur0(c.monthly)}</td>
           <td class="num">${eur0(c.revenue)}</td>
           <td class="num">${eur0(c.licenseCost)}</td>
-          <td class="num" title="gesamt ${hours(c.hoursTotal)} · fakturiert ${hours(c.hoursInvoiced)} · noch offen ${hours(c.hoursOpen)}">${c.carriesHours ? hours(c.hoursCounted) : '<span class="muted" title="Vertrag ohne eigene Leistung – nur Lizenzmarge">–</span>'}${c.hoursInvoiced ? `<div class="muted small">${hours(c.hoursInvoiced)} fakturiert</div>` : ''}</td>
+          <td class="num" title="gesamt ${hours(c.hoursTotal)} · Kontingent ${hours(c.hoursQuota)} · fakturiert ${hours(c.hoursInvoiced)} · noch offen ${hours(c.hoursOpen)}">${c.carriesHours ? hours(c.hoursCounted) : '<span class="muted" title="Vertrag ohne eigene Leistung – nur Lizenzmarge">–</span>'}${c.hoursInvoiced ? `<div class="muted small">${hours(c.hoursInvoiced)} fakturiert</div>` : ''}${c.hoursQuota ? `<div class="muted small">${hours(c.hoursQuota)} Kontingent</div>` : ''}</td>
           <td class="num">${eur0(c.laborCost)}</td>
           <td class="num"><b>${signedEur(c.margin)}</b>${c.marginPct != null ? `<div class="muted small">${signedPct(c.marginPct)}</div>` : ''}${c.margin < 0 ? ` ${chip('neutral', 'unter Kosten')}` : ''}</td>
           <td class="num">${c.yieldPerHour != null ? signedEur(c.yieldPerHour) : '<span class="muted">–</span>'}</td>
@@ -922,6 +924,11 @@ async function renderContracts() {
         </tr>`).join('')}
       </tbody><tfoot><tr><td><b>Summe</b></td><td class="num">${eur0(t.monthly)}</td><td class="num">${eur0(t.revenue)}</td><td class="num">${eur0(t.licenseCost)}</td><td class="num">${hours(t.hours)}</td><td class="num">${eur0(t.laborCost)}</td><td class="num"><b>${signedEur(t.margin)}</b></td><td></td><td></td></tr></tfoot></table></div>` : `<p class="empty">Keine aktiven Verträge${typeName ? ` vom Typ „${esc(typeName)}“` : ''}.</p>`}
     </div>
+    ${d.quotas?.length || d.quotaError ? `<div class="card" style="margin-top:18px"><div class="card-head"><h2>Stundenkontingente</h2><span class="muted small">offen oder im Zeitraum gültig</span></div>
+      ${d.quotaError ? `<p class="empty">${esc(d.quotaError)}</p>` : `<div class="table-wrap"><table><thead><tr><th>Kunde</th><th>Kontingent</th><th>Gültig</th><th class="num">Gekauft</th><th class="num">Verbraucht</th><th class="num">Übrig</th><th></th></tr></thead><tbody>
+        ${d.quotas.map((q) => `<tr><td class="wrap"><b>${esc(q.customer)}</b> <span class="muted small">${esc(q.customerNumber)}</span></td><td class="wrap">${esc(q.number)} <span class="muted">${esc(q.name)}</span></td><td>${q.validFrom ? date(q.validFrom) : '–'} bis ${q.validUntil ? date(q.validUntil) : 'offen'}</td>
+          <td class="num">${hours(q.total)}</td><td class="num">${hours(q.used)}${q.usedPct != null ? `<div class="muted small">${q.usedPct} %</div>` : ''}</td><td class="num"><b>${q.remaining < 0 ? '−' : ''}${hours(Math.abs(q.remaining))}</b></td><td>${quotaChip(q)}</td></tr>`).join('')}
+      </tbody></table></div>`}</div>` : ''}
     <div class="card" style="margin-top:18px">
       <div class="card-head"><h2>Kunden ohne ${typeName ? esc(typeName) : 'Vertrag'}</h2><span class="muted small">in Atera verwaltet zuerst, dann nach Aufwand</span></div>
       ${wo.error ? `<p class="empty">${esc(wo.error)}</p>` : woRows.length ? `<div class="table-wrap"><table><thead><tr><th>Kunde</th><th>Hinweis</th><th class="num">Umsatz 12 Monate</th><th class="num">Stunden ${d.period.months} Monate</th><th class="num">davon fakturiert</th><th></th></tr></thead><tbody>

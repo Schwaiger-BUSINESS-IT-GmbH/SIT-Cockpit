@@ -56,4 +56,17 @@ export async function contractRaw(userToken, number) {
   return unwrap(await request(token, 'GET', '/contract', { query: { 'contractNumber-eq': String(number), pageSize: 5 } }));
 }
 
+/** Diagnose: Einkaufspreise der Vertragsartikel und Stundenkontingente des Kunden, roh aus weclapp */
+export async function contractContext(userToken, contract) {
+  const get = async (path, query) => { try { return unwrap(await request(userToken, 'GET', path, { query })); } catch (e) { return { error: e.message }; } };
+  const ids = [...new Set((contract.contractItems || []).map((it) => it.articleId).filter(Boolean))];
+  const articles = await get('/article', { 'id-in': JSON.stringify(ids), properties: 'id,articleNumber,name,articleType,primarySupplySourceId,supplySources,articleCalculationPrices,articlePrices' });
+  const src = Array.isArray(articles) ? [...new Set(articles.flatMap((a) => [a.primarySupplySourceId, ...(a.supplySources || []).map((x) => x.articleSupplySourceId)]).filter(Boolean))] : [];
+  const supplySources = src.length ? await get('/articleSupplySource', { 'id-in': JSON.stringify(src) }) : [];
+  const quotas = await get('/serviceQuota', { 'customerId-eq': String(contract.partyId), pageSize: 50 });
+  const qids = Array.isArray(quotas) ? quotas.map((q) => String(q.id)) : [];
+  const quotaRecords = qids.length ? await get('/timeRecord', { 'serviceQuotaId-in': JSON.stringify(qids), pageSize: 200, properties: 'id,serviceQuotaId,startDate,durationSeconds,billableDurationSeconds,billableInvoiceStatus,performanceRecordedStatus,salesInvoiceId' }) : [];
+  return { articles, supplySources, quotas, quotaRecords };
+}
+
 export const usesServiceToken = () => Boolean(config.weclappContractsToken);

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
 import * as wc from './weclapp.js';
-import { contractRaw } from './contracts.js';
+import { contractRaw, contractContext } from './contracts.js';
 import * as atera from './atera.js';
 import * as sales from './sales.js';
 import * as offers from './offers.js';
@@ -177,7 +177,8 @@ api.get('/finance', requireFinance, h(async (req, res) => res.json(await finance
 api.get('/finance/contracts/debug', requireFinance, h(async (req, res) => {
   const out = {};
   try { out.contract = await contractRaw(req.session.token, req.query.number || ''); } catch (e) { out.contractError = e.message; }
-  try { out.schema = await wc.schemaDebug(req.session.token, ['contract', 'contractItem', 'timeRecord'], /contingent|quota|kontingent|contract/i); } catch (e) { out.schemaError = e.message; }
+  if (out.contract?.[0]) out.context = await contractContext(req.session.token, out.contract[0]);
+  try { out.schema = await wc.schemaDebug(req.session.token, ['contract', 'contractItem', 'timeRecord', 'serviceQuota'], /contingent|quota|kontingent|contract/i); } catch (e) { out.schemaError = e.message; }
   res.json(out);
 }));
 api.get('/finance/contracts', requireFinance, h(async (req, res) => res.json(await maintenanceReport(req.session.token, { months: req.query.months, rate: req.query.rate, type: req.query.type || '', hours: req.query.hours }))));

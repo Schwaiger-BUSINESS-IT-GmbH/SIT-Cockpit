@@ -199,6 +199,14 @@ export function registerSales(r, { applyFilters, parties, tickets, timeRecords, 
     }
   }
 
+  // Stundenkontingente: Hofer (reiner Lizenzvertrag) hat 10 h gekauft, 2,5 h davon verbraucht; Huber ein altes, geschlossenes
+  const serviceQuotas = [
+    { id: 'sq1', serviceQuotaNumber: 'SK-1001', name: 'Stundenkontingent 10 h', customerId: '510', articleId: '804', status: 'OPEN', quantitySeconds: 36000, validFromDate: ago(90), validUntilDate: ago(-275) },
+    { id: 'sq2', serviceQuotaNumber: 'SK-0900', name: 'Stundenkontingent 5 h', customerId: '501', articleId: '804', status: 'CLOSED', quantitySeconds: 18000, validFromDate: ago(1200), validUntilDate: ago(835) },
+  ];
+  timeRecords.push({ id: 'tq1', userId: '101', taskId: 'mt510', serviceQuotaId: 'sq1', startDate: ago(20), durationSeconds: 5400, billableDurationSeconds: 5400, billable: true, billableInvoiceStatus: 'NOT_INVOICED', description: 'Kontingent' });
+  timeRecords.push({ id: 'tq2', userId: '101', customerId: '510', serviceQuotaId: 'sq1', startDate: ago(50), durationSeconds: 3600, billableDurationSeconds: 3600, billable: true, billableInvoiceStatus: 'NOT_INVOICED', description: 'Kontingent' });
+
   const list = (rows) => (req, res) => {
     let out = applyFilters(rows, req.query);
     if (req.query.sort) {
@@ -268,6 +276,7 @@ export function registerSales(r, { applyFilters, parties, tickets, timeRecords, 
   r.get('/salesInvoice', list(salesInvoices));
   r.get('/contract', list(contracts));
   r.get('/contractType', list(contractTypes));
+  r.get('/serviceQuota', list(serviceQuotas));
   r.get('/articleSupplySource', (req, res, next) => {
     const bad = Object.keys(req.query).find((k) => /^articleId/.test(k));
     if (bad) return res.status(400).json({ title: 'Bad Request', detail: `unexpected filter property: ${bad}` });

@@ -2,7 +2,7 @@
 
 Laufend gepflegt. Technische Details (Einrichtung, Ampel-Regeln, Betrieb in Azure) stehen in der [README](../README.md).
 
-Live: https://cockpit.schwaiger-it.at · Stand: 03.12.2026
+Live: https://cockpit.schwaiger-it.at · Stand: 25.12.2026
 
 ## Was das Cockpit heute kann
 
@@ -24,6 +24,7 @@ Live: https://cockpit.schwaiger-it.at · Stand: 03.12.2026
 
 | Datum | Änderung |
 |---|---|
+| 25.12.2026 | Wartungsverträge: **Stundenkontingente** aus weclapp (eigener Datensatz `serviceQuota`, nicht Teil des Vertrags) werden angezeigt: gekauft, verbraucht, übrig, gültig bis, je Kunde und als eigene Tabelle. Auf ein Kontingent gebuchte Stunden zählen nicht als Vertragsaufwand und nicht als „noch offen“. Der Verkaufserlös des Kontingents ist nicht im Ertrag |
 | 17.12.2026 | Wartungsverträge: Einkaufspreise kamen aus weclapp gar nicht an, weil weclapp die Bezugsquellen nicht nach Artikel filtern lässt („unexpected filter property: articleId“). Alle Artikel standen deshalb unter „Artikel ohne Einkaufspreis“. Die Bezugsquellen werden jetzt über die Verweise am Artikel geholt (primäre Bezugsquelle bzw. Liste der Bezugsquellen) |
 | 09.12.2026 | Neues Menü **Helpdesk**: Ticket-Übersicht (offene weclapp-Tickets, Filter, Link ins Ticket) und Statistik (12 Wochen); „Zeiten“ heißt jetzt **Time** und liegt unter Helpdesk. Zahl im Menü = nicht zugewiesene Tickets (nach dem ersten Öffnen) |
 | 04.12.2026 | Rechnungs- und Auftragslinks auf die weclapp-Schreibweise umgestellt (`/app/sales-invoice/<id>`, `/app/purchase-invoice/<id>`, `/app/sales-order/<id>`) – vorher „not found“ |
