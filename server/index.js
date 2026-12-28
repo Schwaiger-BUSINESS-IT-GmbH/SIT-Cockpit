@@ -14,6 +14,8 @@ import * as finance from './finance.js';
 import { maintenanceReport } from './maintenance.js';
 import * as security from './security.js';
 import * as secTickets from './security-tickets.js';
+import * as firewalls from './firewalls.js';
+import { addContracts } from './firewall-contracts.js';
 import * as pauses from './pauses.js';
 import * as backups from './backups.js';
 import * as followup from './followup.js';
@@ -39,6 +41,8 @@ if (config.demo) {
   app.use('/__mock/atera/api/v3', ateraMock());
   const { securityMock } = await import('./mock/security.js');
   app.use('/__mock/security', securityMock());
+  const { firewallMock } = await import('./mock/firewalls.js');
+  app.use('/__mock/firewalls', firewallMock());
 }
 
 app.use(requireEntraIfConfigured);
@@ -138,7 +142,16 @@ api.delete('/atera/pauses/:key', h(async (req, res) => res.json({ removed: pause
 
 // ---------- Security (Herstellermeldungen, CVEs) – für alle angemeldeten Mitarbeiter ----------
 api.get('/security', h(async (req, res) => res.json(await security.securityReport({ days: req.query.days, force: req.query.refresh === '1' }))));
-api.get('/security/summary', h(async (req, res) => res.json(await security.securitySummary())));
+api.get('/security/summary', h(async (req, res) => {
+  const [sum, fw] = await Promise.all([security.securitySummary(), firewalls.firewallSummary().catch(() => null)]);
+  res.json(sum && { ...sum, firewalls: fw });
+}));
+// Kundenfirewalls mit Patchstand (FortiGate Cloud, FortiCare, UniFi Site Manager)
+api.get('/security/firewalls', h(async (req, res) => res.json(await addContracts(await firewalls.firewallReport({ force: req.query.refresh === '1' }), req.session.token))));
+api.put('/security/firewalls/map', h(async (req, res) => {
+  const { key, customerId, hidden } = req.body || {};
+  res.json(await firewalls.setFirewallMap(key, { customerId, hidden: hidden === true }, req.session.name || req.session.userId));
+}));
 api.put('/security/status', h(async (req, res) => {
   const { key, status, note } = req.body || {};
   if (!key || typeof key !== 'string' || key.length > 120) return res.status(400).json({ error: 'Meldung fehlt' });
@@ -243,5 +256,6 @@ app.listen(config.port, () => {
   console.log(`  Atera:   ${config.ateraBaseUrl}`);
   atera.startBackgroundRefresh();
   security.startBackgroundRefresh();
+  firewalls.startBackgroundRefresh();
   backups.startBackgroundRefresh();
 });

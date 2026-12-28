@@ -1,5 +1,7 @@
 {
   "_hinweis": "Produkte, die wir bei Kunden einsetzen. Muster sind reguläre Ausdrücke (Groß/Klein egal). inventory = Abgleich mit Atera-Geräten (kind: server|workstation|firewall|network, match: Gerätename/Modell/OS, os: Betriebssystem). inUse: true = immer relevant, auch ohne Atera-Treffer. Quellen: fortinet (PSIRT), msrc (Microsoft; \"*\" = alles Übrige von Microsoft), synology (Advisories), nvd (Stichwortsuche NVD), kev (CISA: aktiv ausgenutzt).",
+  "_fortiosSupportEnd": "Ende des Supports je FortiOS-Zweig (End of Support). Quelle: https://endoflife.date/fortios, Stand 28.12.2026. Neue Zweige hier ergänzen.",
+  "fortiosSupportEnd": { "6.0": "2022-09-29", "6.2": "2023-09-28", "6.4": "2024-09-30", "7.0": "2025-09-30", "7.2": "2026-09-30", "7.4": "2028-11-11", "7.6": "2030-01-25", "8.0": "2030-10-21" },
   "products": [
     {
       "id": "fortigate", "vendor": "Fortinet", "label": "FortiGate / FortiOS",

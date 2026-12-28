@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
 import * as atera from './atera.js';
+import { isFortiosEntry } from './firewall-rules.js';
 
 const D = 864e5;
 const UA = 'SIT-Cockpit Security-Uebersicht';
@@ -32,6 +33,7 @@ export function loadSettings() {
   const raw = JSON.parse(fs.readFileSync(cfgFile, 'utf8'));
   return {
     msrcExclude: rx(raw.msrcExclude),
+    fortiosSupportEnd: raw.fortiosSupportEnd || {},
     products: raw.products.map((p) => ({
       ...p,
       fortinetRe: rx(p.fortinet), msrcRe: p.msrc && p.msrc !== '*' ? rx(p.msrc) : null, msrcDefault: p.msrc === '*',
@@ -102,6 +104,8 @@ export function parseCsaf(d) {
     products: uniq(names.map((x) => x.replace(/\s+[\d.<>=|x*-]+.*$/, '').trim())),
     affected: affected.slice(0, 12),
     fix: fix.slice(0, 12),
+    // ungekürzt für den Versionsabgleich der Firewall-Liste
+    fortios: { affected: affected.filter(isFortiosEntry), fix: fix.filter((x) => /^FortiOS\s+\d/i.test(x)) },
   };
 }
 
@@ -109,7 +113,7 @@ export function parseCsaf(d) {
 async function loadFortinet() {
   const store = readJson(fortinetFile(), {});
   const items = parseFortinetRss(await fetchText(config.security.fortinetUrl));
-  const todo = items.filter((i) => !store[i.id] || (i.published && store[i.id].rssPublished !== i.published));
+  const todo = items.filter((i) => !store[i.id] || (i.published && store[i.id].rssPublished !== i.published) || (i.csaf && !store[i.id].fortios));
   for (let k = 0; k < todo.length; k += 4) {
     await Promise.all(todo.slice(k, k + 4).map(async (i) => {
       let csaf = null;
@@ -119,7 +123,7 @@ async function loadFortinet() {
         published: csaf?.published || i.published, updated: csaf?.updated || i.published,
         cves: uniq([...(csaf?.cves || []), ...i.cves]), cvss: csaf?.cvss ?? i.cvss,
         products: csaf?.products?.length ? csaf.products : [], productText: `${i.title} ${i.summary}`,
-        affected: csaf?.affected || [], fix: csaf?.fix || [],
+        affected: csaf?.affected || [], fix: csaf?.fix || [], ...(csaf ? { fortios: csaf.fortios } : {}),
       };
     }));
   }
@@ -469,6 +473,17 @@ export async function securitySummary() {
     exploited: open.filter((i) => i.exploited).length,
     critical: open.filter((i) => i.severity === 'critical').length,
     top: open.slice(0, 3).map((i) => ({ title: i.title, vendor: i.vendor, exploited: i.exploited, customers: i.customers.length })),
+  };
+}
+
+/** Fortinet-Hinweise und CISA KEV für die Firewall-Liste (gleicher Zwischenspeicher, kein doppelter Abruf) */
+export async function firewallFeeds() {
+  if (!state.at) await Promise.race([refresh(), sleep(20000)]);
+  return {
+    // nach einem Neustart ohne Verbindung: gesammelter Bestand aus DATA_DIR
+    fortinet: state.sources.fortinet?.data?.length ? state.sources.fortinet.data : Object.values(readJson(fortinetFile(), {})),
+    kev: state.sources.kev?.data || [],
+    sources: ['fortinet', 'kev'].map((id) => ({ id, label: SOURCES[id], at: state.sources[id]?.at || null, error: state.sources[id]?.error || null, count: state.sources[id]?.count ?? null })),
   };
 }
 

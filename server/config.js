@@ -67,6 +67,28 @@ export const config = {
     epssUrl: demo ? `${self}/__mock/security/epss` : process.env.SEC_EPSS_URL || 'https://api.first.org/data/v1/epss',
     refreshHours: num(process.env.SEC_REFRESH_HOURS, 3),
   },
+  // ---------- Firewalls (Seite Security › Firewalls), nur lesend ----------
+  firewalls: {
+    // FortiCloud: ein IAM-API-Benutzer für FortiGate Cloud und Asset Management (FortiCare)
+    fortiUser: demo ? 'demo' : process.env.FORTICLOUD_API_USER || '',
+    fortiPassword: demo ? 'demo' : process.env.FORTICLOUD_API_PASSWORD || '',
+    // nur mit FortiCloud-Organisation/OUs: Konto-IDs, durch Komma getrennt
+    fortiAccountIds: list(process.env.FORTICLOUD_ACCOUNT_IDS),
+    fortiServices: list(process.env.FORTICLOUD_SERVICES || 'fortigatecloud,forticare'),
+    fortiTokenUrl: demo ? `${self}/__mock/firewalls/oauth/token/` : 'https://customerapiauth.fortinet.com/api/v1/oauth/token/',
+    fortiGateCloudUrl: demo ? `${self}/__mock/firewalls/forticloudapi/v1` : (process.env.FORTIGATE_CLOUD_URL || 'https://euapi.fortigate.forticloud.com/forticloudapi/v1').replace(/\/+$/, ''),
+    fortiCareUrl: demo ? `${self}/__mock/firewalls/registration/v3` : 'https://support.fortinet.com/ES/api/registration/v3',
+    // UniFi Site Manager: ein Schlüssel je UI-Konto, durch Komma getrennt
+    unifiKeys: demo ? ['demo'] : list(process.env.UNIFI_API_KEYS),
+    unifiUrl: demo ? `${self}/__mock/firewalls/unifi/v1` : 'https://api.ui.com/v1',
+    // öffentliche Quellen
+    unifiAdvisoryUrl: demo ? `${self}/__mock/firewalls/ubiquiti.xml` : process.env.SEC_UBIQUITI_URL || 'https://community.ui.com/rss/releases/Security/f3f45fa2-1784-4594-b48d-28baf317b208',
+    firmwareUrl: demo ? `${self}/__mock/firewalls/firmware.xml` : process.env.SEC_FORTINET_FIRMWARE_URL || 'https://support.fortinet.com/rss/firmware.xml',
+    nvdUrl: demo ? `${self}/__mock/firewalls/nvd` : process.env.SEC_NVD_URL || 'https://services.nvd.nist.gov/rest/json/cves/2.0',
+    refreshHours: num(process.env.FIREWALL_REFRESH_HOURS, 6),
+    // weclapp-Verträge mit diesem Muster in Vertragsname, Position oder Artikel gelten als Firewall-Vertrag
+    contractPattern: process.env.FIREWALL_CONTRACT_PATTERN || 'firewall',
+  },
   // Interner Kostensatz je Technikerstunde (Lohn + Nebenkosten) für die Vertragsrentabilität
   internalHourlyCost: num(process.env.INTERNAL_HOURLY_COST, 60),
   // Artikel/Kategorien mit diesem Muster im Namen gelten als Wartungsleistung (tragen Stunden)

@@ -315,7 +315,7 @@ async function load() {
     soft('/devices/httpdevices'),
   ]);
   const net = { snmp, generic, tcp, http };
-  return { customers: buildOverview({ customers, agents, alerts, net }), inventory: buildInventory({ customers, agents, net }) };
+  return { customers: buildOverview({ customers, agents, alerts, net }), inventory: buildInventory({ customers, agents, net }), customerNames: customers.map((c) => ({ id: c.CustomerID, name: c.CustomerName })) };
 }
 
 export async function refresh() {
@@ -325,7 +325,7 @@ export async function refresh() {
   }
   if (cache.loading) return cache.loading;
   cache.loading = load()
-    .then(({ customers, inventory }) => { cache = { at: Date.now(), customers, inventory, error: null, loading: null }; return cache; })
+    .then(({ customers, inventory, customerNames }) => { cache = { at: Date.now(), customers, inventory, customerNames, error: null, loading: null }; return cache; })
     .catch((e) => {
       console.error('Atera-Aktualisierung fehlgeschlagen:', e.message);
       cache = { ...cache, error: e.message, loading: null, failedAt: Date.now() };

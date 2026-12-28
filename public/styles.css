@@ -478,3 +478,18 @@ button.ag-row[aria-pressed="true"] { background: var(--surface-2, rgba(0,0,0,.06
 .hd-table .hd-no a:hover { text-decoration: underline; }
 .hd-bars .ag-row { grid-template-columns: minmax(110px, 200px) 1fr 48px; }
 .hd-bars .ag-row > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Security › Firewalls */
+.seg-links a { display: inline-flex; align-items: center; padding: 0 16px; min-height: 38px; color: var(--text); text-decoration: none; }
+.seg-links a[aria-current="page"] { background: var(--text); color: var(--bg); font-weight: 600; }
+.fw-row { cursor: pointer; }
+.fw-row a[target], .fw-detail a[target] { white-space: nowrap; }
+.fw-row:hover td { background: var(--surface-2); }
+.linklike { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--link); cursor: pointer; text-align: left; }
+.fw-open > td { background: var(--surface-2); }
+.fw-detail { padding: 4px 6px 8px; font-size: 13px; }
+.fw-detail p { margin: 6px 0; }
+.fw-adv { max-height: 340px; overflow: auto; margin: 6px 0; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.fw-map { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
+.fw-map select { height: 34px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; max-width: 100%; }
+.fw-other { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 10px; cursor: pointer; }

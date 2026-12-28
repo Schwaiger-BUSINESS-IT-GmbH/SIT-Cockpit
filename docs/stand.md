@@ -2,7 +2,7 @@
 
 Laufend gepflegt. Technische Details (Einrichtung, Ampel-Regeln, Betrieb in Azure) stehen in der [README](../README.md).
 
-Live: https://cockpit.schwaiger-it.at · Stand: 25.12.2026
+Live: https://cockpit.schwaiger-it.at · Stand: 28.12.2026
 
 ## Was das Cockpit heute kann
 
@@ -12,6 +12,7 @@ Live: https://cockpit.schwaiger-it.at · Stand: 25.12.2026
 | Kunden & Geräte | Ampel über Server und Firewalls aller Kunden (Atera), Ticket aus einem Problem, Meldungen je Kunde oder Gerät pausieren |
 | Backups | Wochentabelle je Kunde mit ✓ / ✗, Veeam-Ereignisse mit Beschreibung zum Aufklappen |
 | Security | Herstellermeldungen mit CVEs, betroffene Kunden, Tickets je Kunde anlegen |
+| Security › Firewalls | Alle Kundenfirewalls (Fortinet, UniFi) mit Firmware, Patchstand, Support-Ablauf und zutreffenden Sicherheitshinweisen |
 | Helpdesk | Offene weclapp-Tickets: nicht zugewiesen, meine, ohne Bewegung > 7 Tage; Filter nach Bearbeiter, Status, Suche; Link ins Ticket |
 | Helpdesk › Statistik | Neu/erledigt je Woche (12 Wochen), Durchlaufzeit, offen nach Bearbeiter, Kunde, Status, Priorität und Alter |
 | Helpdesk › Time | SIT-Time eingebettet (time.schwaiger-it.at), früher „Zeiten“ |
@@ -24,6 +25,7 @@ Live: https://cockpit.schwaiger-it.at · Stand: 25.12.2026
 
 | Datum | Änderung |
 |---|---|
+| 28.12.2026 | Neue Seite **Security › Firewalls**: Kundenfirewalls von Fortinet und UniFi mit installierter und empfohlener Firmware, Patchstand, Support-Ablauf (nur Fortinet) und den Hinweisen, die auf die Version zutreffen, kritische zuerst. „Betroffen“ nur, wo es sich belegen lässt, sonst „nicht prüfbar“. Je Kunde steht dabei, ob ein Firewall-Vertrag in weclapp besteht (nur ja/nein); Kunden mit Vertrag, aber ohne Gerät werden gemeldet. Bisher nur mit Demo-Daten und den echten öffentlichen Meldungen geprüft, die Zugänge zu Fortinet und UniFi fehlen noch |
 | 25.12.2026 | Wartungsverträge: **Stundenkontingente** aus weclapp (eigener Datensatz `serviceQuota`, nicht Teil des Vertrags) werden angezeigt: gekauft, verbraucht, übrig, gültig bis, je Kunde und als eigene Tabelle. Als verkauftes Paket gilt „Kontingent“ im Namen; diese Stunden zählen nicht als Vertragsaufwand, der Erlös ist nicht im Ertrag. Die monatlichen Flatrate- und Wartungs-Datensätze (über 300) sind Vertragsleistung: ihre Stunden zählen jetzt als Aufwand, obwohl weclapp sie als fakturiert führt |
 | 17.12.2026 | Wartungsverträge: Einkaufspreise kamen aus weclapp gar nicht an, weil weclapp die Bezugsquellen nicht nach Artikel filtern lässt („unexpected filter property: articleId“). Alle Artikel standen deshalb unter „Artikel ohne Einkaufspreis“. Die Bezugsquellen werden jetzt über die Verweise am Artikel geholt (primäre Bezugsquelle bzw. Liste der Bezugsquellen) |
 | 09.12.2026 | Neues Menü **Helpdesk**: Ticket-Übersicht (offene weclapp-Tickets, Filter, Link ins Ticket) und Statistik (12 Wochen); „Zeiten“ heißt jetzt **Time** und liegt unter Helpdesk. Zahl im Menü = nicht zugewiesene Tickets (nach dem ersten Öffnen) |
@@ -50,6 +52,8 @@ Live: https://cockpit.schwaiger-it.at · Stand: 25.12.2026
 ## Offene Punkte
 
 ### Bei euch zu erledigen
+- [ ] **Firewalls: Zugänge anlegen** (Anleitung in der README, „Firewalls“): FortiCloud-API-Benutzer mit den Portalen FortiGate und Asset Management, UniFi-API-Schlüssel des Kontos, das bei den Kunden-Konsolen Super-Admin ist. Als App-Einstellungen in Azure eintragen. Region Europa ist voreingestellt, für UniFi reicht ein Schlüssel (ein Super-Admin-Konto). Nur falls FortiCloud Unterkonten nutzt: Konto-IDs ergänzen.
+- [ ] **Firewalls live prüfen**: Anzahl der Geräte gegen FortiCloud und UniFi vergleichen (das Blättern bei vielen Geräten ist bei Fortinet nicht dokumentiert), zwei bis drei Firmware-Stände am Gerät kontrollieren, Geräte ohne Kunden zuordnen. „Firewall-Vertrag“ bei einigen Kunden gegen weclapp prüfen; heißen die Artikel anders, `FIREWALL_CONTRACT_PATTERN` anpassen.
 - [ ] **Angebote mit echten Daten prüfen**: Liste ansehen, beim ersten „Verloren“ in weclapp kontrollieren, ob das Angebot auf „abgelehnt“ steht.
 - [ ] **Offene Altangebote abarbeiten**: schon beauftragte als gewonnen markieren (Häkchen „schon über anderen Auftrag/Rechnung beauftragt“) und in weclapp kontrollieren, ob sie auf „angenommen“ stehen.
 - [ ] **„Mit Auftrag“ abarbeiten**: Vertrieb › Angebote › „Mit Auftrag“ – Angebote mit Auftrag auf „angenommen“ setzen; Link zum Auftrag (`…/app/sales-order/<id>`) prüfen.
@@ -64,6 +68,7 @@ Live: https://cockpit.schwaiger-it.at · Stand: 25.12.2026
 - [ ] Aufräumen: Deploy-Key bzw. GitHub-Secret `SIT_TIME_DEPLOY_KEY` löschen, falls angelegt (wird nicht mehr gebraucht).
 
 ### Beim Cockpit
+- [ ] Support-Enden der FortiOS-Zweige in `config/security.json` (`fortiosSupportEnd`) bei jedem neuen Zweig nachtragen; Quelle ist endoflife.date, nicht Fortinet selbst.
 - [ ] Alte Timer-Daten der früheren SIT-Time-Kopie liegen noch im Cockpit-Datenordner (stören nicht, können weg).
 
 ## Ideen für danach

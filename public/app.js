@@ -102,7 +102,7 @@ function route() {
   content.classList.toggle('flush', page === 'zeiten');
   content.classList.remove('board-host');
   if (page !== 'angebot') leaveBoard();
-  const pages = { start: renderStart, kunden: id ? () => renderCustomer(id) : renderCustomers, zuordnung: renderCustomerMap, vertrieb: renderDashboard, dashboard: renderDashboard, finanzen: id === 'vertraege' ? renderContracts : renderFinance, security: renderSecurity, backups: renderBackups, angebote: renderFollowUps, angebot: renderOffer, zeiten: renderTime, helpdesk: id === 'statistik' ? renderHelpdeskStats : renderHelpdesk };
+  const pages = { start: renderStart, kunden: id ? () => renderCustomer(id) : renderCustomers, zuordnung: renderCustomerMap, vertrieb: renderDashboard, dashboard: renderDashboard, finanzen: id === 'vertraege' ? renderContracts : renderFinance, security: id === 'firewalls' ? renderFirewalls : renderSecurity, backups: renderBackups, angebote: renderFollowUps, angebot: renderOffer, zeiten: renderTime, helpdesk: id === 'statistik' ? renderHelpdeskStats : renderHelpdesk };
   (pages[page] || renderStart)();
   window.scrollTo(0, 0);
 }
@@ -170,7 +170,7 @@ async function renderStart() {
       crit.length ? 'crit' : warn.length ? 'warn' : 'ok')
       : card('kunden', '#/kunden', 'Kunden &amp; Geräte', '–', 'Atera nicht erreichbar', [esc(ov.reason?.message || '')]),
     sec ? card('security', '#/security', 'Security', sec.exploited, sec.exploited === 1 ? 'aktiv ausgenutzte Lücke offen' : 'aktiv ausgenutzte Lücken offen',
-      [`${plural(sec.critical, 'kritische Meldung', 'kritische Meldungen')} offen (30 Tage)`, ...sec.top.slice(0, 2).map((t) => `${esc(t.vendor)}: ${esc(t.title)}`)],
+      [`${plural(sec.critical, 'kritische Meldung', 'kritische Meldungen')} offen (30 Tage)`, sec.firewalls?.critical ? `${plural(sec.firewalls.critical, 'Firewall', 'Firewalls')} mit kritischer Lücke` : null, ...sec.top.slice(0, 2).map((t) => `${esc(t.vendor)}: ${esc(t.title)}`)],
       sec.exploited ? 'crit' : sec.critical ? 'warn' : 'ok')
       : card('security', '#/security', 'Security', '–', 'Meldungen werden geladen', ['Hersteller-Feeds werden im Hintergrund abgerufen']),
     d ? card('vertrieb', '#/vertrieb', 'Vertrieb', d.quotations?.error ? '–' : eur0(d.quotations.net), d.quotations?.error ? 'Angebote: keine Berechtigung' : `in ${plural(d.quotations.count, 'offenem Angebot', 'offenen Angeboten')}`,
@@ -1282,6 +1282,7 @@ async function renderSecurity({ refresh = false } = {}) {
       <div><div class="eyebrow">Herstellermeldungen · CISA KEV · NVD · EPSS</div><h1>Security</h1></div>
       <div class="page-actions"><span class="stamp">Feeds: ${d.fetchedAt ? dateTime(d.fetchedAt) : 'noch nicht abgerufen'}${d.loading ? ' · lädt …' : ''}</span><button class="btn" id="sec-refresh" type="button">Neu abrufen</button></div>
     </div>
+    ${secTabs('#/security')}
     ${failed.length ? `<div class="banner warn"><div><b>Nicht alle Quellen erreichbar</b>${failed.map((s) => `${esc(s.label)}: ${esc(s.error)}`).join(' · ')} – angezeigt wird der letzte Stand.</div></div>` : ''}
     ${d.ateraError ? `<div class="banner info"><div><b>Kundenabgleich eingeschränkt</b>Atera: ${esc(d.ateraError)} – betroffene Kunden können fehlen.</div></div>` : ''}
     <section class="kpis">
@@ -1311,7 +1312,7 @@ async function renderSecurity({ refresh = false } = {}) {
       ${prefs.product ? `<button class="btn small" type="button" id="sec-clear-product">Produktfilter: ${esc(d.products.find((p) => p.id === prefs.product)?.label || prefs.product)} ✕</button>` : ''}
     </form>
     <div id="sec-list"></div>
-    <p class="muted small" style="margin-top:14px">Quellen: ${d.sources.map((s) => `${esc(s.label)} ${s.error ? '(Fehler)' : s.count != null ? `(${nf(s.count)})` : ''}`).join(' · ')}. Atera kennt die Firmware-Versionen nicht – „betroffen“ heißt: Kunde setzt das Produkt ein, Version prüfen. EPSS = Wahrscheinlichkeit einer Ausnutzung in den nächsten 30 Tagen.</p>`;
+    <p class="muted small" style="margin-top:14px">Quellen: ${d.sources.map((s) => `${esc(s.label)} ${s.error ? '(Fehler)' : s.count != null ? `(${nf(s.count)})` : ''}`).join(' · ')}. Atera kennt die Firmware-Versionen nicht – „betroffen“ heißt hier: Kunde setzt das Produkt ein, Version prüfen (für Firewalls siehe <a href="#/security/firewalls">Firewalls</a>). EPSS = Wahrscheinlichkeit einer Ausnutzung in den nächsten 30 Tagen.</p>`;
 
   let shown = 50;
   const filtered = () => {
@@ -1396,6 +1397,158 @@ async function renderSecurity({ refresh = false } = {}) {
   const clr = $('#sec-clear-product');
   if (clr) clr.onclick = () => { prefs.product = ''; saveSecPrefs(prefs); renderSecurity(); };
   $('#sec-refresh').onclick = () => renderSecurity({ refresh: true });
+}
+
+// =====================================================================
+// Security › Firewalls – Kundenfirewalls mit Patchstand und Hinweisen
+// =====================================================================
+const secTabs = (cur) => `<div class="toolbar"><nav class="seg seg-links" aria-label="Bereich Security">${[['#/security', 'Meldungen'], ['#/security/firewalls', 'Firewalls']].map(([h, t]) => `<a href="${h}"${h === cur ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav></div>`;
+const FW_VENDOR = { Fortinet: 'Fortinet', Ubiquiti: 'UniFi' };
+const fwState = { q: '', vendor: '', patch: '', hidden: false, otherProducts: false, open: new Set() };
+function fwPatchChip(d) {
+  const exploited = d.affected.some((x) => x.exploited);
+  if (d.patch === 'critical') return chip('critical', exploited ? 'Aktiv ausgenutzt' : 'Kritische Lücke');
+  if (d.patch === 'eol') return chip('warning', 'Zweig ohne Support');
+  if (d.patch === 'outdated') return chip('warning', d.behind ? 'Update verfügbar' : 'Lücke offen');
+  if (d.patch === 'ok') return chip('ok', 'Aktuell');
+  return chip('neutral', 'Nicht prüfbar');
+}
+const fwSev = (x) => (x.severity ? chip(x.severity === 'critical' ? 'critical' : x.severity === 'high' ? 'warning' : 'neutral', `${SEC_SEV[x.severity]}${x.cvss != null ? ` ${nf(x.cvss)}` : ''}`) : '');
+
+async function renderFirewalls({ refresh = false } = {}) {
+  const seq = navSeq;
+  content.innerHTML = `<p class="loading">${refresh ? 'Rufe Hersteller-Clouds und Hinweise neu ab (bis zu einer Minute) …' : 'Lade Firewalls …'}</p>`;
+  let d;
+  try { d = await api(`/security/firewalls${refresh ? '?refresh=1' : ''}`); } catch (e) {
+    if (stale(seq)) return;
+    content.innerHTML = `${secTabs('#/security/firewalls')}<div class="banner crit"><div><b>Firewall-Liste nicht verfügbar</b>${esc(e.message)}</div></div>`;
+    return;
+  }
+  if (stale(seq)) return;
+  const list = d.devices.filter((x) => !x.hidden), hiddenCount = d.devices.length - list.length;
+  const notice = new Map(d.notices.map((n) => [n.key, n]));
+  const byKey = new Map(d.devices.map((x) => [x.key, x]));
+  const count = (p) => list.filter((x) => x.patch === p).length;
+  const failed = d.sources.filter((s) => s.configured && s.error);
+  const missing = d.sources.filter((s) => !s.configured);
+  const partial = d.sources.filter((s) => s.warning && !s.error);
+  const open = list.filter((x) => !x.customer);
+  const noContract = list.filter((x) => x.contract === false);
+  const support = list.filter((x) => x.support && x.support.state !== 'ok');
+  const oldest = Math.min(...d.sources.filter((s) => s.configured && s.at).map((s) => s.at));
+
+  content.innerHTML = `
+    <div class="page-head">
+      <div><div class="eyebrow">FortiGate Cloud · FortiCare · UniFi · Atera</div><h1>Firewalls</h1></div>
+      <div class="page-actions"><span class="stamp">${Number.isFinite(oldest) ? `Älteste Quelle: ${dateTime(oldest)}` : 'noch nicht abgerufen'}${d.loading ? ' · lädt …' : ''}</span><button class="btn" id="fw-refresh" type="button">Neu abrufen</button></div>
+    </div>
+    ${secTabs('#/security/firewalls')}
+    ${failed.length ? `<div class="banner warn"><div><b>Nicht alle Quellen erreichbar</b>${failed.map((s) => `${esc(s.label)}: ${esc(s.error)}${s.at ? ` (angezeigt wird der Stand vom ${dateTime(s.at)})` : ' (keine Daten)'}`).join('<br>')}</div></div>` : ''}
+    ${missing.length ? `<div class="banner info"><div><b>Zugang fehlt: ${missing.map((s) => esc(s.label)).join(', ')}</b>Geräte aus diesen Quellen fehlen in der Liste. Einrichtung in Azure über ${[...new Set(missing.map((s) => s.setup))].map((s) => `<code>${esc(s)}</code>`).join(', ')}, Anleitung in der README.</div></div>` : ''}
+    ${partial.length ? `<div class="banner info"><div><b>Liste eventuell unvollständig</b>${partial.map((s) => `${esc(s.label)}: ${esc(s.warning)}`).join('<br>')}</div></div>` : ''}
+    ${d.contracts.error ? `<div class="banner info"><div><b>Verträge nicht lesbar</b>${esc(d.contracts.error)}. Ob ein Firewall-Vertrag besteht, steht deshalb nicht in der Liste.</div></div>` : ''}
+    ${d.contracts.withoutDevice.length ? `<div class="banner warn"><div><b>Firewall-Vertrag, aber kein Gerät in der Liste</b>${d.contracts.withoutDevice.map(esc).join(', ')}. Gerät noch nicht zugeordnet, nicht in der Hersteller-Cloud oder Kunde nicht mit weclapp verknüpft.</div></div>` : ''}
+    <section class="kpis">
+      <div class="kpi ${count('critical') ? 'crit' : ''}"><div class="label">Kritisch</div><div class="value">${count('critical')}</div><div class="sub">von ${plural(list.length, 'Firewall', 'Firewalls')} · kritische oder ausgenutzte Lücke</div></div>
+      <div class="kpi"><div class="label">Handlungsbedarf</div><div class="value">${count('eol') + count('outdated')}</div><div class="sub">Update verfügbar, Lücke offen oder Zweig ohne Support</div></div>
+      <div class="kpi"><div class="label">Aktuell</div><div class="value">${count('ok')}</div><div class="sub">neueste Version, keine bekannte Lücke</div></div>
+      <div class="kpi"><div class="label">Nicht prüfbar</div><div class="value">${count('unknown')}</div><div class="sub">Firmware oder Hinweise fehlen</div></div>
+      <div class="kpi"><div class="label">Support läuft aus</div><div class="value">${support.length}</div><div class="sub">abgelaufen oder in 60 Tagen (nur Fortinet)</div></div>
+    </section>
+    <form class="toolbar sec-filter" id="fw-form" onsubmit="return false">
+      <input class="search" type="search" name="q" placeholder="Suche: Kunde, Gerät, Seriennummer, CVE …" aria-label="Firewalls durchsuchen" value="${esc(fwState.q)}">
+      <select name="vendor" aria-label="Hersteller"><option value="">Alle Hersteller</option>${Object.entries(FW_VENDOR).map(([k, l]) => `<option value="${k}"${fwState.vendor === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
+      <select name="patch" aria-label="Patchstand"><option value="">Jeder Patchstand</option>${[['critical', 'Kritisch'], ['todo', 'Handlungsbedarf'], ['unknown', 'Nicht prüfbar'], ['ok', 'Aktuell'], ['open', `Ohne Kunde (${open.length})`], ...(d.contracts.error ? [] : [['nocontract', `Ohne Firewall-Vertrag (${noContract.length})`]])].map(([k, l]) => `<option value="${k}"${fwState.patch === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
+      ${hiddenCount ? `<label class="check"><input type="checkbox" name="showhidden"${fwState.hidden ? ' checked' : ''}> ausgeblendete zeigen (${hiddenCount})</label>` : ''}
+    </form>
+    <div class="card"><div class="table-wrap"><table class="fw-table"><thead><tr><th>Patchstand</th><th>Kunde</th><th>Gerät</th><th>Firmware</th><th>Empfohlen</th><th>Support bis</th><th>Hinweise</th></tr></thead><tbody id="fw-rows"></tbody></table></div></div>
+    <h2 style="margin:24px 0 10px">Aktuelle Hinweise von Fortinet und UniFi</h2>
+    <label class="check fw-other"><input type="checkbox" id="fw-other"${fwState.otherProducts ? ' checked' : ''}> auch Hinweise zu anderen Produkten der beiden Hersteller</label>
+    <div id="fw-notices"></div>
+    <p class="muted small" style="margin-top:14px">Quellen: ${d.sources.map((s) => `${esc(s.label)} ${!s.configured ? '(kein Zugang)' : s.error ? '(Fehler)' : s.at ? `(${dateTime(s.at)})` : '(noch nicht abgerufen)'}`).join(' · ')}.<br>„Betroffen“ heißt: Fortinet, Ubiquiti oder NVD nennen die installierte Version. Ob die betroffene Funktion (z. B. SSL-VPN) am Gerät aktiv ist, prüft das Cockpit nicht. Bei UniFi liefert die Schnittstelle keine Seriennummer und kein Support-Ende, angezeigt wird die MAC-Adresse. „Firewall-Vertrag“ heißt: ein aktiver weclapp-Vertrag des Kunden nennt eine Firewall-Leistung.</p>`;
+
+  const custCell = (x) => {
+    if (x.customer) return `<b>${/^\d+$/.test(x.customer.id) ? `<a href="#/kunden/${encodeURIComponent(x.customer.id)}">${esc(x.customer.name)}</a>` : esc(x.customer.name)}</b>${x.contract == null ? '' : `<div class="muted small">${x.contract ? 'Firewall-Vertrag' : 'kein Firewall-Vertrag'}</div>`}`;
+    if (x.hidden) return '<span class="muted">ausgeblendet</span>';
+    return `<span class="chip warning">kein Kunde</span>${x.suggestions[0] ? `<div class="muted small">Vorschlag: ${esc(x.suggestions[0].name)}</div>` : ''}`;
+  };
+  const supportCell = (x) => (!x.support ? `<span class="muted">${x.vendor === 'Ubiquiti' ? 'nicht verfügbar' : '–'}</span>`
+    : `${date(x.support.end)}${x.support.state === 'expired' ? `<div>${chip('critical', 'abgelaufen')}</div>` : x.support.state === 'soon' ? `<div>${chip('warning', 'läuft aus')}</div>` : ''}`);
+  const detail = (x) => {
+    const row = (n, a) => `<tr><td>${a ? `${a.exploited ? chip('critical', 'ausgenutzt') : ''} ${fwSev(a)}` : chip('neutral', 'nicht prüfbar')}</td>
+      <td class="wrap"><a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.id)}</a> ${esc(n.title === n.id ? '' : n.title.replace(`${n.id} – `, ''))}<div class="muted small">${esc(n.cves.slice(0, 5).join(', '))}${n.cves.length > 5 ? ` +${n.cves.length - 5}` : ''}${n.source === 'nvd' ? ' · laut NVD' : ''}</div></td>
+      <td>${a ? (a.fix?.version ? `${a.fix.upcoming ? 'angekündigt: ' : 'ab '}${esc(a.fix.version)}` : a.fix?.migrate ? 'nur in neuerem Zweig' : 'siehe Hinweis') : ''}</td></tr>`;
+    const unk = new Map();
+    for (const u of x.unknown) unk.set(u.reason, [...(unk.get(u.reason) || []), notice.get(u.key)]);
+    return `<div class="fw-detail">
+      ${x.note ? `<p><b>Hinweis:</b> ${esc(x.note)}</p>` : ''}${x.noVersion ? `<p class="muted">${esc(x.noVersion)}</p>` : ''}
+      ${x.affected.length ? `<b>Betroffen von ${plural(x.affected.length, 'Hinweis', 'Hinweisen')}</b><div class="table-wrap fw-adv"><table><thead><tr><th>Schweregrad</th><th>Hinweis</th><th>Behoben</th></tr></thead><tbody>${x.affected.map((a) => row(notice.get(a.key), a)).join('')}</tbody></table></div>` : x.version && x.patch !== 'unknown' ? '<p class="muted">Kein bekannter Hinweis betrifft diese Version.</p>' : ''}
+      ${unk.size && x.version ? `<p class="muted small"><b>Nicht prüfbar:</b> ${[...unk].map(([r, ns]) => `${ns.map((n) => `<a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.id)}</a>`).join(', ')} (${esc(r)})`).join(' · ')}</p>` : ''}
+      ${x.support ? `<p class="muted small"><b>Support:</b> ${x.support.all.map((s) => `${esc(s.type)} bis ${date(s.end)}`).join(' · ')}</p>` : ''}
+      <div class="fw-map"><label>Kunde <select data-map><option value="">– nicht zugeordnet –</option>${x.suggestions.length ? `<optgroup label="Vorschläge">${x.suggestions.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</optgroup>` : ''}<optgroup label="Atera-Kunden">${d.customers.map((c) => `<option value="${esc(c.id)}"${x.customer?.id === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup></select></label>
+        <button class="btn small ghost" type="button" data-hide>${x.hidden ? 'Wieder einblenden' : 'Gerät ausblenden'}</button>
+        <span class="muted small">${{ cockpit: 'im Cockpit zugeordnet', atera: 'über das Atera-Gerät', name: 'gleicher Name' }[x.matchedBy] || ''}</span></div>
+    </div>`;
+  };
+  const filtered = () => {
+    const q = fwState.q.trim().toLowerCase();
+    return (fwState.hidden ? d.devices : list).filter((x) => (!fwState.vendor || x.vendor === fwState.vendor)
+      && (!fwState.patch || (fwState.patch === 'todo' ? ['eol', 'outdated'].includes(x.patch) : fwState.patch === 'open' ? !x.customer : fwState.patch === 'nocontract' ? x.contract === false : x.patch === fwState.patch))
+      && (!q || `${x.customer?.name || ''} ${x.name} ${x.model || ''} ${x.serial || ''} ${x.version || ''} ${x.affected.map((a) => { const n = notice.get(a.key); return `${n.id} ${n.cves.join(' ')}`; }).join(' ')}`.toLowerCase().includes(q)));
+  };
+  const draw = () => {
+    const rows = filtered();
+    $('#fw-rows').innerHTML = rows.map((x) => {
+      const isOpen = fwState.open.has(x.key), top = x.affected[0], n = top && notice.get(top.key);
+      return `<tr class="fw-row" data-key="${esc(x.key)}">
+        <td>${fwPatchChip(x)}</td><td>${custCell(x)}</td>
+        <td><button type="button" class="linklike" aria-expanded="${isOpen}">${esc(x.name)}</button><div class="muted small">${esc([FW_VENDOR[x.vendor] || 'Hersteller unbekannt', x.model].filter(Boolean).join(' · '))}${x.serial ? `<br>${x.vendor === 'Ubiquiti' ? 'MAC ' : ''}${esc(x.serial)}` : ''}${x.online === false ? ' · offline' : ''}</div></td>
+        <td>${x.version ? esc(x.version) : '<span class="muted">unbekannt</span>'}</td>
+        <td>${x.target ? esc(x.target) : '<span class="muted">–</span>'}</td>
+        <td>${supportCell(x)}</td>
+        <td>${n ? `${fwSev(top)} <a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.id.replace('Security Advisory ', ''))}</a>${x.affected.length > 1 ? `<div class="muted small">+ ${x.affected.length - 1} weitere</div>` : ''}` : `<span class="muted">${x.patch === 'unknown' ? 'nicht prüfbar' : 'keine'}</span>`}</td>
+      </tr>${isOpen ? `<tr class="fw-open"><td colspan="7">${detail(x)}</td></tr>` : ''}`;
+    }).join('') || `<tr><td colspan="7" class="empty">${d.devices.length ? 'Keine Firewall passt zur Auswahl.' : 'Noch keine Firewalls gefunden.'}</td></tr>`;
+    $$('#fw-rows .fw-row').forEach((tr) => {
+      const key = tr.dataset.key;
+      tr.onclick = (e) => { if (e.target.closest('a')) return; if (!fwState.open.delete(key)) fwState.open.add(key); draw(); $(`#fw-rows [data-key="${CSS.escape(key)}"] .linklike`)?.focus({ preventScroll: true }); };
+      const box = tr.nextElementSibling?.classList.contains('fw-open') ? tr.nextElementSibling : null;
+      if (!box) return;
+      const save = async (body, msg) => {
+        try {
+          await api('/security/firewalls/map', { method: 'PUT', body: { key, ...body } });
+          toast(msg);
+          const y = window.scrollY;
+          await renderFirewalls();
+          window.scrollTo(0, y);
+        } catch (e) { toast(e.message, true); }
+      };
+      const x = byKey.get(key), sel = box.querySelector('[data-map]');
+      sel.onchange = () => save({ customerId: sel.value || null }, sel.value ? 'Firewall zugeordnet' : 'Zuordnung gelöst');
+      box.querySelector('[data-hide]').onclick = () => save({ hidden: !x.hidden }, x.hidden ? 'Gerät wieder eingeblendet' : 'Gerät ausgeblendet');
+    });
+  };
+  const drawNotices = () => {
+    // ältere Hinweise nur, wenn noch ein Kundengerät betroffen ist (steht am Gerät)
+    const recent = d.notices.filter((n) => n.source !== 'nvd' && (n.published || 0) >= d.generatedAt - 180 * 864e5 && (fwState.otherProducts || n.relevant || n.affected.length));
+    const names = (keys) => keys.map((k) => { const x = byKey.get(k); return `${esc(x.customer?.name || 'ohne Kunde')} <span class="muted small">(${esc(x.name)})</span>`; }).join(', ');
+    $('#fw-notices').innerHTML = recent.map((n) => `<article class="sec-item ${n.affected.length ? (n.exploited ? 'exploited' : 'critical') : ''}">
+      <div class="sec-top">${n.exploited ? chip('critical', 'Aktiv ausgenutzt') : ''}${fwSev(n)}<span class="sec-prod">${esc(FW_VENDOR[n.vendor])}</span><span class="muted small sec-date">${date(n.published)} · ${esc(n.id)}</span></div>
+      <h3 class="sec-title"><a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a></h3>
+      <div class="sec-meta">${n.cves.length ? `<span class="muted">${esc(n.cves.slice(0, 4).join(', '))}${n.cves.length > 4 ? ` +${n.cves.length - 4}` : ''}</span>` : ''}
+        ${n.affected.length ? `<span><b>${plural(n.affected.length, 'Gerät', 'Geräte')} betroffen:</b> ${names(n.affected)}</span>` : `<span class="muted">${n.relevant ? 'kein Kundengerät nachweislich betroffen' : 'betrifft keine Firewalls'}</span>`}
+        ${n.unknown.length ? `<details class="sec-details" style="margin:0"><summary>${plural(n.unknown.length, 'Gerät', 'Geräte')} nicht prüfbar</summary>${names(n.unknown)}</details>` : ''}</div>
+    </article>`).join('') || '<div class="banner info"><div><b>Keine Hinweise</b>In den letzten 180 Tagen liegt kein passender Hinweis vor, oder die Quellen sind noch nicht abgerufen.</div></div>';
+  };
+  draw();
+  drawNotices();
+  const form = $('#fw-form');
+  form.q.oninput = () => { fwState.q = form.q.value; draw(); };
+  form.vendor.onchange = () => { fwState.vendor = form.vendor.value; draw(); };
+  form.patch.onchange = () => { fwState.patch = form.patch.value; draw(); };
+  if (form.showhidden) form.showhidden.onchange = () => { fwState.hidden = form.showhidden.checked; draw(); };
+  $('#fw-other').onchange = (e) => { fwState.otherProducts = e.target.checked; drawNotices(); };
+  $('#fw-refresh').onclick = () => renderFirewalls({ refresh: true });
 }
 
 // ---------- Tickets aus einer Security-Meldung (je betroffenem Kunden eines) ----------
