@@ -92,6 +92,12 @@ test('Stundenkontingent: verbraucht aus Zeitbuchungen, zählt nicht als offen od
   assert.equal(hofer.quotas.length, 1);
   assert.equal(hofer.hoursQuota, 2.5);
   assert.equal(hofer.hoursCounted, 0);
+  // Flatrate-Kontingent: Vertragsleistung, zählt trotz „fakturiert“, erscheint nicht als verkauftes Kontingent
+  const wimmer = r.customers.find((c) => c.partyId === '505');
+  assert.equal(wimmer.hoursIncluded, 2);
+  assert.equal(wimmer.hoursCounted, 2);
+  assert.equal(wimmer.laborCost, 120);
+  assert.equal(wimmer.quotas.length, 0);
   assert.equal(hofer.hoursOpen, 0); // verrechenbar, jung, ohne Rechnung – aber Kontingent
 });
 

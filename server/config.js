@@ -70,7 +70,7 @@ export const config = {
   // Interner Kostensatz je Technikerstunde (Lohn + Nebenkosten) für die Vertragsrentabilität
   internalHourlyCost: num(process.env.INTERNAL_HOURLY_COST, 60),
   // Artikel/Kategorien mit diesem Muster im Namen gelten als Wartungsleistung (tragen Stunden)
-  maintenanceArticlePattern: process.env.MAINTENANCE_ARTICLE_PATTERN || 'wartung',
+  maintenanceArticlePattern: process.env.MAINTENANCE_ARTICLE_PATTERN || 'wartung|flatrate',
   // ---------- Dashboard ----------
   quotationFollowUpDays: num(process.env.QUOTATION_FOLLOWUP_DAYS, 14),
   // erste Wiedervorlage für neue Angebote: Tage nach Angebotsdatum
