@@ -140,6 +140,44 @@ test('Patchstand: ohne Version oder ohne Hinweise nie „aktuell“', () => {
   assert.equal(rate('7.4.14', { advisories: [a], kev: new Map([['CVE-2026-1', {}]]) }).patch, 'critical');
 });
 
+test('Empfehlung nur in Zweigen, die das Modell unterstützt', () => {
+  assert.equal(R.lastBranch({ model: 'FortiGate-60E' }), '7.4');
+  assert.equal(R.lastBranch({ model: 'FortiWiFi 60E-DSL' }), '7.4');
+  assert.equal(R.lastBranch({ model: 'FortiWiFi-60D' }), '6.0');
+  assert.equal(R.lastBranch({ model: 'FortiGate', serial: 'FG100ETK18000000' }), '7.2'); // Modell nur aus der Seriennummer
+  for (const model of ['FortiGate-60F', 'FortiGate-200E', 'FortiGate-VM64', 'FortiGateRugged-90D', '', null]) assert.equal(R.lastBranch({ model }), null, String(model));
+
+  const gap = (branches, cvss = 5) => ({ ...psirt(branches.map((b) => `FortiOS ${b} all versions`), branches.map((b) => `FortiOS ${b}: Migrate to a fixed release`), { cvss }), key: 'psirt:x' });
+  const ctx = { advisories: [], latest: { 7.2: '7.2.14', 7.4: '7.4.14', 7.6: '7.6.9' }, eol: { '6.0': '2022-09-29', 6.2: '2023-09-28', '7.0': '2025-09-30', 7.2: '2026-09-30', 7.4: '2027-11-11' }, kev: new Map(), feeds: { fortinet: true }, now: Date.parse('2026-12-29') };
+  const rate = (model, version, c = {}) => R.rateFirewall({ vendor: 'Fortinet', model, version }, { ...ctx, ...c });
+  const both = { advisories: [gap(['7.2', '7.4'])] };
+  // 60E: höchstens 7.4, auch wenn dort eine Lücke offen bleibt; ein 60F geht auf 7.6
+  let r = rate('FortiGate-60E', '7.2.13', both);
+  assert.deepEqual([r.target, r.replace, r.vpn], ['7.4.14', false, null]);
+  assert.match(r.note, /höchstens 7\.4.*Eine Lücke ist im Zweig 7\.4 nicht behoben.*Tausch/);
+  assert.equal(rate('FortiGate-60F', '7.2.13', both).target, '7.6.9');
+  r = rate('FortiGate-60E', '7.4.13', both);
+  assert.deepEqual([r.target, r.vpn], ['7.4.14', null]);
+  assert.match(r.note, /Tausch/);
+  assert.ok(!/7\.6/.test(r.note));
+  assert.doesNotMatch(rate('FortiGate-60E', '7.2.13').note, /Tausch/); // keine offene Lücke
+  // letzter Zweig ohne Support: tauschen, bis dahin höchstens die letzte Version dieses Zweigs
+  r = rate('FortiGate-100E', '7.2.13', both);
+  assert.deepEqual([r.target, r.replace, r.vpn], ['7.2.14', true, null]);
+  assert.equal(rate('FortiGate-100E', '7.2.14').target, null);
+  for (const [m, v] of [['FortiGate-30E', '6.2.17'], ['FortiGate-50E', '6.2.15'], ['FortiWiFi-60D', '6.0.17'], ['FortiGate-30E', '5.6.7']]) {
+    r = rate(m, v);
+    assert.deepEqual([r.target, r.replace], [null, true], m);
+  }
+  // Firmware unbekannt: Tausch steht trotzdem fest, der Patchstand bleibt „nicht prüfbar“
+  r = rate('FortiGate-30E', null);
+  assert.deepEqual([r.replace, r.patch], [true, 'unknown']);
+  assert.deepEqual([rate('FortiGate-60E', null).replace, rate('FortiGate-60F', null).replace], [false, false]);
+  // Firmware-Feed ausgefallen: kein falscher Tausch, und eine Liste, die nicht zum Gerät passt, gilt nicht
+  assert.equal(rate('FortiGate-60E', '7.4.13', { latest: {} }).replace, false);
+  assert.equal(rate('FortiGate-60E', '7.6.1').replace, false);
+});
+
 test('SSL-VPN-Warnung: nur, wenn das Gerät es durch das Update verliert', () => {
   const latest = { 7.4: '7.4.14', 7.6: '7.6.9' };
   const w = (model, version, ...to) => R.sslVpnLoss({ model, version }, to, latest);

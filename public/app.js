@@ -1504,7 +1504,7 @@ async function renderFirewalls({ refresh = false } = {}) {
         <td>${fwPatchChip(x)}</td><td>${custCell(x)}</td>
         <td><button type="button" class="linklike" aria-expanded="${isOpen}">${esc(x.name)}</button><div class="muted small">${esc([FW_VENDOR[x.vendor] || 'Hersteller unbekannt', x.model].filter(Boolean).join(' · '))}${x.serial ? `<br>${x.vendor === 'Ubiquiti' ? 'MAC ' : ''}${esc(x.serial)}` : ''}${x.online === false ? ' · offline' : ''}</div></td>
         <td>${x.version ? esc(x.version) : '<span class="muted">unbekannt</span>'}</td>
-        <td>${x.target ? esc(x.target) : '<span class="muted">–</span>'}${x.vpn && x.vpn.version === x.target ? `<div class="fw-vpn small" title="${esc(x.vpn.text)}">SSL-VPN entfällt</div>` : ''}</td>
+        <td>${x.replace ? `<b title="${esc(x.note)}">Gerät tauschen</b>${x.target ? `<div class="muted small">bis dahin ${esc(x.target)}</div>` : ''}` : x.target ? esc(x.target) : '<span class="muted">–</span>'}${x.vpn && x.vpn.version === x.target ? `<div class="fw-vpn small" title="${esc(x.vpn.text)}">SSL-VPN entfällt</div>` : ''}</td>
         <td>${supportCell(x)}</td>
         <td>${n ? `${fwSev(top)} <a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.id.replace('Security Advisory ', ''))}</a>${x.affected.length > 1 ? `<div class="muted small">+ ${x.affected.length - 1} weitere</div>` : ''}` : `<span class="muted">${x.patch === 'unknown' ? 'nicht prüfbar' : 'keine'}</span>`}</td>
       </tr>${isOpen ? `<tr class="fw-open"><td colspan="7">${detail(x)}</td></tr>` : ''}`;

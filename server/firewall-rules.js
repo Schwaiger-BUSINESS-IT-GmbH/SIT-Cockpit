@@ -295,19 +295,56 @@ export function sslVpnLoss(dev, versions, latest = {}) {
   return { version: first, text: `Mit ${first} entfällt ${what}, die Einstellungen werden nicht übernommen. Falls der Kunde SSL-VPN nutzt, vorher auf IPsec umstellen.${stay}` };
 }
 
+// Letzter FortiOS-Zweig je ausgelaufenem Modell: Listen „Introduction and supported models“ der Release Notes
+// 6.0.18, 6.2.17, 6.4.16, 7.0.17, 7.2.14, 7.4.14, 7.6.9 und 8.0.3, gelesen am 29.12.2026. Modelle, die hier fehlen,
+// sind nicht begrenzt. Bei einem neuen Zweig nachtragen, welche Modelle dort nicht mehr vorkommen.
+// https://docs.fortinet.com/document/fortigate/7.6.9/fortios-release-notes/760203/introduction-and-supported-models
+const LAST_BRANCH = new Map(Object.entries({
+  '6.0': '30D 60D 70D 90D 94D 98D 200D 240D 280D',
+  6.2: '30E 50E 51E 52E 80D 92D 100D 140D',
+  6.4: '300D 400D 500D 600D 3810D 3815D 5001D',
+  '7.0': '1200D 3800D',
+  7.2: '100E 100EF 101E 1500D 1500DT',
+  7.4: '60E 61E 80E 81E 90E 91E 140E',
+  7.6: '3000D 3100D 3200D 3700D 5001E',
+}).flatMap(([b, models]) => models.split(' ').map((m) => [m, b])));
+/** Höchster FortiOS-Zweig, den das Modell unterstützt; null = nicht begrenzt oder unbekannt (auch Rugged) */
+export function lastBranch({ model, serial }) {
+  if (/rugged|^FGR/i.test(`${model || ''}`) || /^FGR/i.test(serial || '')) return null;
+  const code = /(?:^|[^0-9A-Z])(\d+[A-Z]+)/i.exec(model || '')?.[1] || /^(?:FGT|FWF|FG)(\d+[A-G])/i.exec(serial || '')?.[1];
+  return LAST_BRANCH.get(code?.toUpperCase()) || null;
+}
+
 function fortinetTarget(dev, latest, affected, eol, now) {
-  const b = branchOf(dev.version);
+  const b = dev.version ? branchOf(dev.version) : null;
   const own = latest[b] || null;
-  const isEol = Boolean(eol[b] && Date.parse(eol[b]) < now);
+  const ended = (x) => Boolean(eol[x] && Date.parse(eol[x]) < now);
+  let max = lastBranch(dev);
+  if (max && b && cmpVersion(b, max) > 0) max = null; // läuft schon neuer als die Liste sagt
+  if (max && ended(max)) {
+    const v = b && maxV(Object.keys(latest).filter((x) => cmpVersion(x, b) >= 0 && cmpVersion(x, max) <= 0).map((x) => latest[x]));
+    const until = v && cmpVersion(v, dev.version) > 0 ? v : null;
+    return { latest: own, target: until, next: null, replace: true, note: `Dieses Modell unterstützt höchstens FortiOS ${max}, und dieser Zweig hat keinen Support mehr. Gerät tauschen${until ? `, bis dahin auf ${until} aktualisieren` : ''}.` };
+  }
+  if (!b) return { latest: null, target: null, next: null, note: null };
+  const isEol = ended(b);
   const open = affected.filter((x) => x.fix?.migrate).length;
   if (!isEol && !open) return { latest: own, target: own, note: null };
-  const next = Object.keys(latest).filter((x) => cmpVersion(x, b) > 0 && !(eol[x] && Date.parse(eol[x]) < now)
-    && !affected.some((a) => a.fixes?.[x]?.migrate)).sort(cmpVersion)[0];
+  const newer = Object.keys(latest).filter((x) => cmpVersion(x, b) > 0 && (!max || cmpVersion(x, max) <= 0) && !ended(x)).sort(cmpVersion);
+  const left = (x) => affected.filter((a) => a.fixes?.[x]?.migrate).length;
+  // Begrenztes Modell: lieber der letzte unterstützte Zweig mit offenen Lücken als gar kein Ziel
+  const next = newer.find((x) => !left(x)) || (max && newer.at(-1));
   const to = next ? latest[next] : null;
-  if (isEol) return { latest: own, target: to, next: to, note: `FortiOS ${b} hat keinen Support mehr – Zweigwechsel nötig, vorher prüfen, ob das Modell ${next || 'den neuen Zweig'} unterstützt` };
+  const gaps = (n, x) => `${n === 1 ? 'Eine Lücke ist' : `${n} Lücken sind`} im Zweig ${x} nicht behoben, nur in einem neueren`;
+  if (isEol) {
+    const text = `FortiOS ${b} hat keinen Support mehr – Zweigwechsel nötig`;
+    if (!max) return { latest: own, target: to, next: to, note: `${text}, vorher prüfen, ob das Modell ${next || 'den neuen Zweig'} unterstützt` };
+    return { latest: own, target: to, next: to, note: `${text}. Dieses Modell unterstützt höchstens ${max}.${next && left(next) ? ` ${gaps(left(next), next)} – Tausch des Geräts einplanen.` : ''}` };
+  }
   // Zweig wird noch gepflegt: zuerst die neueste Version im Zweig, danach der Zweigwechsel
   const behind = own && cmpVersion(dev.version, own) < 0;
-  return { latest: own, target: behind ? own : to || own, next: to, note: `${open === 1 ? 'Eine Lücke ist' : `${open} Lücken sind`} im Zweig ${b} nicht behoben, nur in einem neueren${to ? ` (dort aktuell ${to}, vorher Modell prüfen)` : ''}` };
+  const hint = to ? ` (dort aktuell ${to}${max ? '' : ', vorher Modell prüfen'})` : max ? `. Dieses Modell unterstützt höchstens ${max} – Tausch des Geräts einplanen` : '';
+  return { latest: own, target: behind ? own : to || own, next: to, note: `${gaps(open, b)}${hint}` };
 }
 
 /** Ein Gerät bewerten: betroffene Hinweise, empfohlene Version, Patchstand */
@@ -323,15 +360,16 @@ export function rateFirewall(dev, { advisories, latest, eol = {}, kev, feeds = {
   }
   affected.sort((x, y) => Number(y.exploited) - Number(x.exploited) || (y.cvss || 0) - (x.cvss || 0));
 
-  let latestV = null, target = null, next = null, vpn = null, note = null, behind = false, current = false, isEol = false;
+  let latestV = null, target = null, next = null, vpn = null, note = null, replace = false, behind = false, current = false, isEol = false;
+  if (!dev.version && dev.vendor === 'Fortinet') ({ note, replace = false } = fortinetTarget(dev, latest, affected, eol, now));
   if (dev.version && dev.vendor === 'Fortinet') {
-    ({ latest: latestV, target, next, note } = fortinetTarget(dev, latest, affected, eol, now));
+    ({ latest: latestV, target, next, note, replace = false } = fortinetTarget(dev, latest, affected, eol, now));
     vpn = sslVpnLoss(dev, [target, next], latest);
     const end = eol[branchOf(dev.version)];
     isEol = Boolean(end && Date.parse(end) < now);
     behind = Boolean(latestV && cmpVersion(dev.version, latestV) < 0);
     current = Boolean(latestV && !behind && feeds.fortinet);
-    if (affected.length && affected.every((x) => x.fix?.upcoming)) note = 'Korrektur von Fortinet angekündigt, noch nicht verfügbar';
+    if (!replace && affected.length && affected.every((x) => x.fix?.upcoming)) note = 'Korrektur von Fortinet angekündigt, noch nicht verfügbar';
   } else if (dev.version && dev.vendor === 'Ubiquiti') {
     const fix = maxV(affected.map((x) => x.fix?.version).filter(Boolean));
     const upd = parseVersion(dev.updateAvailable) ? vs(parseVersion(dev.updateAvailable)) : null;
@@ -345,7 +383,7 @@ export function rateFirewall(dev, { advisories, latest, eol = {}, kev, feeds = {
       : isEol ? 'eol'
         : behind || affected.length ? 'outdated'
           : current ? 'ok' : 'unknown';
-  return { ...dev, latest: latestV, target, note, vpn, patch, behind, affected: affected.map(({ fixes, ...x }) => x), unknown };
+  return { ...dev, latest: latestV, target, note, replace, vpn, patch, behind, affected: affected.map(({ fixes, ...x }) => x), unknown };
 }
 
 /** Support-Ablauf: Firmware-Bezugsrecht zählt (ohne das keine Updates), sonst spätestes Vertragsende */
