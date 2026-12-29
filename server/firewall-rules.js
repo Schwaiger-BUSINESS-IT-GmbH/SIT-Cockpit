@@ -272,6 +272,29 @@ export function firewallRelevant(a) {
 // ---------------------------------------------------------------- Patchstand
 export const PATCH = ['critical', 'eol', 'outdated', 'unknown', 'ok']; // Reihenfolge = Dringlichkeit
 
+// SSL-VPN laut Fortinet-Release-Notes: ab 7.6.3 entfällt der Tunnelmodus auf allen Modellen, auf den kleinen auch der
+// Webmodus; auf den kleinen G-Modellen fehlt SSL-VPN schon in 7.4 (belegt für 7.4.11). Einstellungen werden nicht übernommen.
+// https://docs.fortinet.com/document/fortigate/7.6.3/fortios-release-notes/173430/ssl-vpn-tunnel-mode-no-longer-supported
+// https://docs.fortinet.com/document/fortigate/7.6.7/fortios-release-notes/877104/agentless-vpn-formerly-ssl-vpn-web-mode-not-supported-on-some-fortigate-series-models
+// https://docs.fortinet.com/document/fortigate/7.4.11/fortios-release-notes/205987/ssl-vpn-not-supported-on-fortigate-g-series-entry-level-models
+const NO_WEB = /(?:^|\D)(?:40F|50G|60F|61F|70G|90G|91G)/i, SMALL_G = /(?:^|\D)(?:50G|70G|90G|91G)/i;
+/** Verliert das Gerät beim Update auf eine der genannten Versionen SSL-VPN? { text, version } oder null */
+export function sslVpnLoss(dev, versions, latest = {}) {
+  const { version, model = '' } = dev;
+  const to = maxV(versions.filter(Boolean));
+  if (!version || !to || cmpVersion(to, version) <= 0) return null;
+  const small = SMALL_G.test(model);
+  const since = small ? '7.4.11' : '7.6.3';
+  if (cmpVersion(version, since) >= 0) return null; // hat es schon nicht mehr
+  const first = versions.filter((v) => v && cmpVersion(v, since) >= 0).sort(cmpVersion)[0];
+  if (!first) return null;
+  // Rugged-Modelle verlieren den Webmodus nur mit 2 GB RAM – das weiß das Cockpit nicht
+  const what = NO_WEB.test(model) && !/rugged/i.test(model) ? 'SSL-VPN (Tunnel und Web)' : 'der SSL-VPN-Tunnelmodus';
+  const stay = !small && latest['7.4'] && cmpVersion(branchOf(version), '7.4') <= 0
+    ? ` Im Zweig 7.4 (aktuell ${latest['7.4']}) bleibt SSL-VPN erhalten, dort können aber Lücken offen bleiben.` : '';
+  return { version: first, text: `Mit ${first} entfällt ${what}, die Einstellungen werden nicht übernommen. Falls der Kunde SSL-VPN nutzt, vorher auf IPsec umstellen.${stay}` };
+}
+
 function fortinetTarget(dev, latest, affected, eol, now) {
   const b = branchOf(dev.version);
   const own = latest[b] || null;
@@ -281,10 +304,10 @@ function fortinetTarget(dev, latest, affected, eol, now) {
   const next = Object.keys(latest).filter((x) => cmpVersion(x, b) > 0 && !(eol[x] && Date.parse(eol[x]) < now)
     && !affected.some((a) => a.fixes?.[x]?.migrate)).sort(cmpVersion)[0];
   const to = next ? latest[next] : null;
-  if (isEol) return { latest: own, target: to, note: `FortiOS ${b} hat keinen Support mehr – Zweigwechsel nötig, vorher prüfen, ob das Modell ${next || 'den neuen Zweig'} unterstützt` };
+  if (isEol) return { latest: own, target: to, next: to, note: `FortiOS ${b} hat keinen Support mehr – Zweigwechsel nötig, vorher prüfen, ob das Modell ${next || 'den neuen Zweig'} unterstützt` };
   // Zweig wird noch gepflegt: zuerst die neueste Version im Zweig, danach der Zweigwechsel
   const behind = own && cmpVersion(dev.version, own) < 0;
-  return { latest: own, target: behind ? own : to || own, note: `${open === 1 ? 'Eine Lücke ist' : `${open} Lücken sind`} im Zweig ${b} nicht behoben, nur in einem neueren${to ? ` (dort aktuell ${to}, vorher Modell prüfen)` : ''}` };
+  return { latest: own, target: behind ? own : to || own, next: to, note: `${open === 1 ? 'Eine Lücke ist' : `${open} Lücken sind`} im Zweig ${b} nicht behoben, nur in einem neueren${to ? ` (dort aktuell ${to}, vorher Modell prüfen)` : ''}` };
 }
 
 /** Ein Gerät bewerten: betroffene Hinweise, empfohlene Version, Patchstand */
@@ -300,9 +323,10 @@ export function rateFirewall(dev, { advisories, latest, eol = {}, kev, feeds = {
   }
   affected.sort((x, y) => Number(y.exploited) - Number(x.exploited) || (y.cvss || 0) - (x.cvss || 0));
 
-  let latestV = null, target = null, note = null, behind = false, current = false, isEol = false;
+  let latestV = null, target = null, next = null, vpn = null, note = null, behind = false, current = false, isEol = false;
   if (dev.version && dev.vendor === 'Fortinet') {
-    ({ latest: latestV, target, note } = fortinetTarget(dev, latest, affected, eol, now));
+    ({ latest: latestV, target, next, note } = fortinetTarget(dev, latest, affected, eol, now));
+    vpn = sslVpnLoss(dev, [target, next], latest);
     const end = eol[branchOf(dev.version)];
     isEol = Boolean(end && Date.parse(end) < now);
     behind = Boolean(latestV && cmpVersion(dev.version, latestV) < 0);
@@ -321,7 +345,7 @@ export function rateFirewall(dev, { advisories, latest, eol = {}, kev, feeds = {
       : isEol ? 'eol'
         : behind || affected.length ? 'outdated'
           : current ? 'ok' : 'unknown';
-  return { ...dev, latest: latestV, target, note, patch, behind, affected: affected.map(({ fixes, ...x }) => x), unknown };
+  return { ...dev, latest: latestV, target, note, vpn, patch, behind, affected: affected.map(({ fixes, ...x }) => x), unknown };
 }
 
 /** Support-Ablauf: Firmware-Bezugsrecht zählt (ohne das keine Updates), sonst spätestes Vertragsende */

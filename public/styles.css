@@ -489,6 +489,8 @@ button.ag-row[aria-pressed="true"] { background: var(--surface-2, rgba(0,0,0,.06
 .fw-open > td { background: var(--surface-2); }
 .fw-detail { padding: 4px 6px 8px; font-size: 13px; }
 .fw-detail p { margin: 6px 0; }
+.fw-vpn { color: var(--warn); }
+div.fw-vpn { font-weight: 600; }
 .fw-adv { max-height: 340px; overflow: auto; margin: 6px 0; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
 .fw-map { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
 .fw-map select { height: 34px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; max-width: 100%; }

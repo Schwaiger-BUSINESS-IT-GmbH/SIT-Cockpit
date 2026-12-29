@@ -133,7 +133,31 @@ test('Patchstand: ohne Version oder ohne Hinweise nie „aktuell“', () => {
   const a = { ...psirt(['FortiOS 7.4 all versions'], ['FortiOS 7.4: Migrate to a fixed release'], { cvss: 5 }), key: 'psirt:x' };
   assert.equal(rate('7.4.14', { advisories: [a] }).target, '7.6.9');
   assert.equal(rate('7.4.13', { advisories: [a] }).target, '7.4.14'); // erst im Zweig aktualisieren
+  // SSL-VPN: gewarnt wird auch, wenn der Zweigwechsel erst der zweite Schritt ist
+  assert.equal(rate('7.4.14', { advisories: [a] }).vpn.version, '7.6.9');
+  assert.equal(rate('7.4.13', { advisories: [a] }).vpn.version, '7.6.9');
+  assert.equal(rate('7.4.13').vpn, null);
   assert.equal(rate('7.4.14', { advisories: [a], kev: new Map([['CVE-2026-1', {}]]) }).patch, 'critical');
+});
+
+test('SSL-VPN-Warnung: nur, wenn das Gerät es durch das Update verliert', () => {
+  const latest = { 7.4: '7.4.14', 7.6: '7.6.9' };
+  const w = (model, version, ...to) => R.sslVpnLoss({ model, version }, to, latest);
+  const small = w('FortiGate-40F', '7.2.14', '7.6.9', '7.6.9');
+  assert.equal(small.version, '7.6.9');
+  assert.match(small.text, /SSL-VPN \(Tunnel und Web\)/);
+  assert.match(small.text, /7\.4 \(aktuell 7\.4\.14\) bleibt SSL-VPN/);
+  // größere, unbekannte und Rugged-Modelle: nur der Tunnelmodus ist belegt
+  for (const m of ['FortiGate-100F', 'FortiGate-140F', '', null, 'FortiGateRugged-60F']) assert.match(w(m, '7.4.13', '7.4.14', '7.6.9').text, /SSL-VPN-Tunnelmodus/);
+  assert.equal(w('FortiGate-40F', '7.2.14', '7.4.14'), null); // in 7.4 bleibt es
+  assert.equal(w('FortiGate-40F', '7.6.6', '7.6.9'), null); // schon weg
+  assert.equal(w('FortiGate-40F', null, '7.6.9'), null);
+  assert.equal(w('FortiGate-40F', '7.4.14', null, undefined), null);
+  // kleine G-Modelle verlieren es schon in 7.4, dort gibt es keine Ausweichversion
+  const g = w('FortiGate-50G', '7.4.9', '7.4.14', '7.6.9');
+  assert.equal(g.version, '7.4.14');
+  assert.ok(!/bleibt SSL-VPN/.test(g.text));
+  assert.equal(w('FortiGate-50G', '7.4.13', '7.4.14', '7.6.9'), null);
 });
 
 test('Support-Ablauf: Firmware-Bezugsrecht zählt, nicht das späteste Datum', () => {

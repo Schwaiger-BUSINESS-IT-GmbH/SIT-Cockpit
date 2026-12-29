@@ -1481,7 +1481,7 @@ async function renderFirewalls({ refresh = false } = {}) {
     const unk = new Map();
     for (const u of x.unknown) unk.set(u.reason, [...(unk.get(u.reason) || []), notice.get(u.key)]);
     return `<div class="fw-detail">
-      ${x.note ? `<p><b>Hinweis:</b> ${esc(x.note)}</p>` : ''}${x.noVersion ? `<p class="muted">${esc(x.noVersion)}</p>` : ''}
+      ${x.note ? `<p><b>Hinweis:</b> ${esc(x.note)}</p>` : ''}${x.vpn ? `<p class="fw-vpn"><b>Achtung SSL-VPN:</b> ${esc(x.vpn.text)}</p>` : ''}${x.noVersion ? `<p class="muted">${esc(x.noVersion)}</p>` : ''}
       ${x.affected.length ? `<b>Betroffen von ${plural(x.affected.length, 'Hinweis', 'Hinweisen')}</b><div class="table-wrap fw-adv"><table><thead><tr><th>Schweregrad</th><th>Hinweis</th><th>Behoben</th></tr></thead><tbody>${x.affected.map((a) => row(notice.get(a.key), a)).join('')}</tbody></table></div>` : x.version && x.patch !== 'unknown' ? '<p class="muted">Kein bekannter Hinweis betrifft diese Version.</p>' : ''}
       ${unk.size && x.version ? `<p class="muted small"><b>Nicht prüfbar:</b> ${[...unk].map(([r, ns]) => `${ns.map((n) => `<a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.id)}</a>`).join(', ')} (${esc(r)})`).join(' · ')}</p>` : ''}
       ${x.support ? `<p class="muted small"><b>Support:</b> ${x.support.all.map((s) => `${esc(s.type)} bis ${date(s.end)}`).join(' · ')}</p>` : ''}
@@ -1504,7 +1504,7 @@ async function renderFirewalls({ refresh = false } = {}) {
         <td>${fwPatchChip(x)}</td><td>${custCell(x)}</td>
         <td><button type="button" class="linklike" aria-expanded="${isOpen}">${esc(x.name)}</button><div class="muted small">${esc([FW_VENDOR[x.vendor] || 'Hersteller unbekannt', x.model].filter(Boolean).join(' · '))}${x.serial ? `<br>${x.vendor === 'Ubiquiti' ? 'MAC ' : ''}${esc(x.serial)}` : ''}${x.online === false ? ' · offline' : ''}</div></td>
         <td>${x.version ? esc(x.version) : '<span class="muted">unbekannt</span>'}</td>
-        <td>${x.target ? esc(x.target) : '<span class="muted">–</span>'}</td>
+        <td>${x.target ? esc(x.target) : '<span class="muted">–</span>'}${x.vpn && x.vpn.version === x.target ? `<div class="fw-vpn small" title="${esc(x.vpn.text)}">SSL-VPN entfällt</div>` : ''}</td>
         <td>${supportCell(x)}</td>
         <td>${n ? `${fwSev(top)} <a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.id.replace('Security Advisory ', ''))}</a>${x.affected.length > 1 ? `<div class="muted small">+ ${x.affected.length - 1} weitere</div>` : ''}` : `<span class="muted">${x.patch === 'unknown' ? 'nicht prüfbar' : 'keine'}</span>`}</td>
       </tr>${isOpen ? `<tr class="fw-open"><td colspan="7">${detail(x)}</td></tr>` : ''}`;
