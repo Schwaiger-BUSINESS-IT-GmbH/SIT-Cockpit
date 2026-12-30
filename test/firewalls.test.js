@@ -9,7 +9,7 @@ import fs from 'node:fs';
 process.env.DEMO = '1';
 process.env.PORT = '3394';
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-fw-'));
-const { config } = await import('../server/config.js');
+const { config, unifiKeysFrom } = await import('../server/config.js');
 const { securityMock } = await import('../server/mock/security.js');
 const { ateraMock } = await import('../server/mock/atera.js');
 const { firewallMock } = await import('../server/mock/firewalls.js');
@@ -314,6 +314,27 @@ test('Quelle fällt aus: Fehler sichtbar, letzter Stand bleibt, Rest läuft weit
     assert.equal(dev(r, 'UniFi Hofer').patch, 'ok'); // alter Stand
     assert.ok(dev(r, 'FW-HUBER-FG60F').support);
   } finally { broken = null; }
+});
+
+test('Mehrere UniFi-Zugänge: alle Einstellungen gelesen, ein kaputter Schlüssel kostet keine Geräte', async () => {
+  assert.deepEqual(unifiKeysFrom({ UNIFI_API_KEYS_10: 'e', UNIFI_API_KEYS_2: ' c , a', UNIFI_API_KEYS: 'a,b', UNIFI_API_KEYS_ALT: 'x', UNIFI_API_KEYS_3: '' }), ['a', 'b', 'c', 'e']);
+  assert.deepEqual(unifiKeysFrom({}), []);
+  const { unifiKeys } = config.firewalls;
+  const ui = (r) => r.devices.filter((d) => d.vendor === 'Ubiquiti').map((d) => d.name).sort();
+  const src = (r) => r.sources.find((s) => s.id === 'unifi');
+  try {
+    config.firewalls.unifiKeys = ['demo', 'demo2']; // zweites Konto sieht ein eigenes und ein gemeinsames Gerät
+    let r = await fw.firewallReport({ force: true });
+    const all = ['Gemeindeamt Neukirchen', 'Testgerät Lager', 'UniFi Hofer', 'UniFi Zweitkonto'];
+    assert.deepEqual(ui(r), all);
+    assert.equal(src(r).warning, null);
+    config.firewalls.unifiKeys = ['demo', 'falsch'];
+    r = await fw.firewallReport({ force: true });
+    assert.deepEqual(ui(r), all);
+    assert.equal(src(r).error, null);
+    assert.match(src(r).warning, /Schlüssel 2: .*401/);
+    assert.ok(!JSON.stringify(r).includes('falsch'));
+  } finally { config.firewalls.unifiKeys = unifiKeys; await fw.firewallReport({ force: true }); }
 });
 
 test('Zugang fehlt: Quelle als nicht eingerichtet, Atera-Firewalls bleiben sichtbar', async () => {

@@ -25,6 +25,7 @@ Live: https://cockpit.schwaiger-it.at · Stand: 28.12.2026
 
 | Datum | Änderung |
 |---|---|
+| 30.12.2026 | Firewalls: **mehrere UniFi-Zugänge** über `UNIFI_API_KEYS`, `UNIFI_API_KEYS_2` … Fällt nur ein Schlüssel aus, bleiben dessen Geräte mit dem letzten Stand in der Liste |
 | 29.12.2026 | Firewalls: empfohlen werden nur noch FortiOS-Zweige, die das **Modell unterstützt** (60E höchstens 7.4). Modelle ohne gepflegten Zweig (z. B. 30E, 50E, 60D, 100E) zeigen **„Gerät tauschen“** |
 | 29.12.2026 | Firewalls: **SSL-VPN-Warnung** bei der empfohlenen Version, wenn das Gerät SSL-VPN durch das Update verliert (ab FortiOS 7.6.3 alle Modelle, kleine G-Modelle schon in 7.4). Zugänge zu FortiGate Cloud, FortiCare und UniFi sind eingetragen und liefern Daten |
 | 28.12.2026 | Neue Seite **Security › Firewalls**: Kundenfirewalls von Fortinet und UniFi mit installierter und empfohlener Firmware, Patchstand, Support-Ablauf (nur Fortinet) und den Hinweisen, die auf die Version zutreffen, kritische zuerst. „Betroffen“ nur, wo es sich belegen lässt, sonst „nicht prüfbar“. Je Kunde steht dabei, ob ein Firewall-Vertrag in weclapp besteht (nur ja/nein); Kunden mit Vertrag, aber ohne Gerät werden gemeldet. Bisher nur mit Demo-Daten und den echten öffentlichen Meldungen geprüft, die Zugänge zu Fortinet und UniFi fehlen noch |

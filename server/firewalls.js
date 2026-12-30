@@ -113,6 +113,8 @@ async function loadUnifi() {
     } catch (e) { errors.push(`${cfg.unifiKeys.length > 1 ? `Schlüssel ${i + 1}: ` : ''}${e.message}`); }
   }
   if (errors.length === cfg.unifiKeys.length) throw new Error(errors.join(' · '));
+  // Nur ein Teil der Schlüssel fällt aus: deren Geräte mit dem letzten Stand behalten
+  if (errors.length) for (const d of state.unifi?.data || []) if (!out.has(d.mac)) out.set(d.mac, d);
   return { data: [...out.values()], warning: errors.join(' · ') || null };
 }
 

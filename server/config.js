@@ -4,6 +4,11 @@ import { fileURLToPath } from 'node:url';
 try { process.loadEnvFile(); } catch { /* keine .env vorhanden – ok */ }
 
 const list = (v) => (v || '').split(',').map((s) => s.trim()).filter(Boolean);
+/** UniFi-Schlüssel aus UNIFI_API_KEYS, UNIFI_API_KEYS_2, _3 … (je Einstellung auch mehrere durch Komma), ohne Doppelte */
+export const unifiKeysFrom = (env) => {
+  const nr = (k) => Number(k.split('_')[3] || 1);
+  return [...new Set(Object.keys(env).filter((k) => /^UNIFI_API_KEYS(_\d+)?$/.test(k)).sort((a, b) => nr(a) - nr(b)).flatMap((k) => list(env[k])))];
+};
 const num = (v, d) => (v === undefined || v === '' ? d : Number(v));
 
 const demo = process.env.DEMO === '1';
@@ -78,8 +83,8 @@ export const config = {
     fortiTokenUrl: demo ? `${self}/__mock/firewalls/oauth/token/` : 'https://customerapiauth.fortinet.com/api/v1/oauth/token/',
     fortiGateCloudUrl: demo ? `${self}/__mock/firewalls/forticloudapi/v1` : (process.env.FORTIGATE_CLOUD_URL || 'https://euapi.fortigate.forticloud.com/forticloudapi/v1').replace(/\/+$/, ''),
     fortiCareUrl: demo ? `${self}/__mock/firewalls/registration/v3` : 'https://support.fortinet.com/ES/api/registration/v3',
-    // UniFi Site Manager: ein Schlüssel je UI-Konto, durch Komma getrennt
-    unifiKeys: demo ? ['demo'] : list(process.env.UNIFI_API_KEYS),
+    // UniFi Site Manager: ein Schlüssel je UI-Konto
+    unifiKeys: demo ? ['demo'] : unifiKeysFrom(process.env),
     unifiUrl: demo ? `${self}/__mock/firewalls/unifi/v1` : 'https://api.ui.com/v1',
     // öffentliche Quellen
     unifiAdvisoryUrl: demo ? `${self}/__mock/firewalls/ubiquiti.xml` : process.env.SEC_UBIQUITI_URL || 'https://community.ui.com/rss/releases/Security/f3f45fa2-1784-4594-b48d-28baf317b208',

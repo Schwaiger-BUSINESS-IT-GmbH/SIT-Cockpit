@@ -67,6 +67,8 @@ export function firewallMock() {
     res.json({ build: '1.0.0', error: null, message: 'Request processed successfully', status: 0, version: '3.0', assets: Number(req.body.pageNumber) > 1 ? [] : assets });
   });
   r.get('/unifi/v1/devices', (req, res) => {
+    // zweites UI-Konto (nur im Test): eine eigene und eine auch im ersten Konto sichtbare Konsole
+    if (req.get('X-API-Key') === 'demo2') return res.json({ data: [hosts[1], { hostId: 'demo:4', hostName: 'UniFi Zweitkonto', updatedAt: iso(0), devices: [ui('02DE4000D001', 'UniFi Zweitkonto', 'UCG Ultra', 'UDRULT', '5.1.35', null)] }], httpStatusCode: 200 });
     if (req.get('X-API-Key') !== 'demo') return res.status(401).json({ code: 'unauthorized', httpStatusCode: 401, message: 'unauthorized' });
     // zwei Seiten, damit das Blättern mitgeprüft wird
     res.json(req.query.nextToken ? { data: hosts.slice(2), httpStatusCode: 200 } : { data: hosts.slice(0, 2), httpStatusCode: 200, nextToken: 'seite-2' });
