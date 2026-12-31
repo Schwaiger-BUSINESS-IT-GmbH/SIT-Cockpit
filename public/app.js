@@ -1458,7 +1458,7 @@ async function renderFirewalls({ refresh = false } = {}) {
     <form class="toolbar sec-filter" id="fw-form" onsubmit="return false">
       <input class="search" type="search" name="q" placeholder="Suche: Kunde, Gerät, Seriennummer, CVE …" aria-label="Firewalls durchsuchen" value="${esc(fwState.q)}">
       <select name="vendor" aria-label="Hersteller"><option value="">Alle Hersteller</option>${Object.entries(FW_VENDOR).map(([k, l]) => `<option value="${k}"${fwState.vendor === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
-      <select name="patch" aria-label="Patchstand"><option value="">Jeder Patchstand</option>${[['critical', 'Kritisch'], ['todo', 'Handlungsbedarf'], ['unknown', 'Nicht prüfbar'], ['ok', 'Aktuell'], ['open', `Ohne Kunde (${open.length})`], ...(d.contracts.error ? [] : [['nocontract', `Ohne Firewall-Vertrag (${noContract.length})`]])].map(([k, l]) => `<option value="${k}"${fwState.patch === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
+      <select name="patch" aria-label="Patchstand"><option value="">Jeder Patchstand</option>${[['critical', 'Kritisch'], ['todo', 'Handlungsbedarf'], ['unknown', 'Nicht prüfbar'], ['ok', 'Aktuell'], ['open', `Ohne Kunde (${open.length})`], ['nomail', 'Kunde noch nicht informiert'], ...(d.contracts.error ? [] : [['nocontract', `Ohne Firewall-Vertrag (${noContract.length})`]])].map(([k, l]) => `<option value="${k}"${fwState.patch === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
       ${hiddenCount ? `<label class="check"><input type="checkbox" name="showhidden"${fwState.hidden ? ' checked' : ''}> ausgeblendete zeigen (${hiddenCount})</label>` : ''}
     </form>
     <div class="card"><div class="table-wrap"><table class="fw-table"><thead><tr><th>Patchstand</th><th>Kunde</th><th>Gerät</th><th>Firmware</th><th>Empfohlen</th><th>Support bis</th><th>Hinweise</th></tr></thead><tbody id="fw-rows"></tbody></table></div></div>
@@ -1471,6 +1471,12 @@ async function renderFirewalls({ refresh = false } = {}) {
     if (x.customer) return `<b>${/^\d+$/.test(x.customer.id) ? `<a href="#/kunden/${encodeURIComponent(x.customer.id)}">${esc(x.customer.name)}</a>` : esc(x.customer.name)}</b>${x.contract == null ? '' : `<div class="muted small">${x.contract ? 'Firewall-Vertrag' : 'kein Firewall-Vertrag'}</div>`}`;
     if (x.hidden) return '<span class="muted">ausgeblendet</span>';
     return `<span class="chip warning">kein Kunde</span>${x.suggestions[0] ? `<div class="muted small">Vorschlag: ${esc(x.suggestions[0].name)}</div>` : ''}`;
+  };
+  // Kunde informieren: nur bei Handlungsbedarf und zugeordnetem Kunden
+  const canMail = (x) => Boolean(x.customer) && !x.hidden && (x.replace || ['critical', 'eol', 'outdated'].includes(x.patch));
+  const mailCell = (x) => {
+    const m = d.mails[x.key];
+    return `${m ? `<div class="muted small" title="${esc(`${m.to.join(', ')} · ${m.by}`)}">informiert am ${date(m.at)}</div>` : ''}${canMail(x) ? `<button class="btn small ghost fw-mail" type="button" data-mail aria-label="${esc(x.customer.name)} per E-Mail informieren">${m ? 'Erneut informieren' : 'Kunde informieren'}</button>` : ''}`;
   };
   const supportCell = (x) => (!x.support ? `<span class="muted">${x.vendor === 'Ubiquiti' ? 'nicht verfügbar' : '–'}</span>`
     : `${date(x.support.end)}${x.support.state === 'expired' ? `<div>${chip('critical', 'abgelaufen')}</div>` : x.support.state === 'soon' ? `<div>${chip('warning', 'läuft aus')}</div>` : ''}`);
@@ -1493,7 +1499,7 @@ async function renderFirewalls({ refresh = false } = {}) {
   const filtered = () => {
     const q = fwState.q.trim().toLowerCase();
     return (fwState.hidden ? d.devices : list).filter((x) => (!fwState.vendor || x.vendor === fwState.vendor)
-      && (!fwState.patch || (fwState.patch === 'todo' ? ['eol', 'outdated'].includes(x.patch) : fwState.patch === 'open' ? !x.customer : fwState.patch === 'nocontract' ? x.contract === false : x.patch === fwState.patch))
+      && (!fwState.patch || (fwState.patch === 'todo' ? ['eol', 'outdated'].includes(x.patch) : fwState.patch === 'open' ? !x.customer : fwState.patch === 'nomail' ? canMail(x) && !d.mails[x.key] : fwState.patch === 'nocontract' ? x.contract === false : x.patch === fwState.patch))
       && (!q || `${x.customer?.name || ''} ${x.name} ${x.model || ''} ${x.serial || ''} ${x.version || ''} ${x.affected.map((a) => { const n = notice.get(a.key); return `${n.id} ${n.cves.join(' ')}`; }).join(' ')}`.toLowerCase().includes(q)));
   };
   const draw = () => {
@@ -1501,7 +1507,7 @@ async function renderFirewalls({ refresh = false } = {}) {
     $('#fw-rows').innerHTML = rows.map((x) => {
       const isOpen = fwState.open.has(x.key), top = x.affected[0], n = top && notice.get(top.key);
       return `<tr class="fw-row" data-key="${esc(x.key)}">
-        <td>${fwPatchChip(x)}</td><td>${custCell(x)}</td>
+        <td>${fwPatchChip(x)}</td><td>${custCell(x)}${mailCell(x)}</td>
         <td><button type="button" class="linklike" aria-expanded="${isOpen}">${esc(x.name)}</button><div class="muted small">${esc([FW_VENDOR[x.vendor] || 'Hersteller unbekannt', x.model].filter(Boolean).join(' · '))}${x.serial ? `<br>${x.vendor === 'Ubiquiti' ? 'MAC ' : ''}${esc(x.serial)}` : ''}${x.online === false ? ' · offline' : ''}</div></td>
         <td>${x.version ? esc(x.version) : '<span class="muted">unbekannt</span>'}</td>
         <td>${x.replace ? `<b title="${esc(x.note)}">Gerät tauschen</b>${x.target ? `<div class="muted small">bis dahin ${esc(x.target)}</div>` : ''}` : x.target ? esc(x.target) : '<span class="muted">–</span>'}${x.vpn && x.vpn.version === x.target ? `<div class="fw-vpn small" title="${esc(x.vpn.text)}">SSL-VPN entfällt</div>` : ''}</td>
@@ -1511,7 +1517,7 @@ async function renderFirewalls({ refresh = false } = {}) {
     }).join('') || `<tr><td colspan="7" class="empty">${d.devices.length ? 'Keine Firewall passt zur Auswahl.' : 'Noch keine Firewalls gefunden.'}</td></tr>`;
     $$('#fw-rows .fw-row').forEach((tr) => {
       const key = tr.dataset.key;
-      tr.onclick = (e) => { if (e.target.closest('a')) return; if (!fwState.open.delete(key)) fwState.open.add(key); draw(); $(`#fw-rows [data-key="${CSS.escape(key)}"] .linklike`)?.focus({ preventScroll: true }); };
+      tr.onclick = (e) => { if (e.target.closest('a')) return; if (e.target.closest('[data-mail]')) { openFirewallMailDialog(byKey.get(key), () => { const y = window.scrollY; renderFirewalls().then(() => window.scrollTo(0, y)); }); return; } if (!fwState.open.delete(key)) fwState.open.add(key); draw(); $(`#fw-rows [data-key="${CSS.escape(key)}"] .linklike`)?.focus({ preventScroll: true }); };
       const box = tr.nextElementSibling?.classList.contains('fw-open') ? tr.nextElementSibling : null;
       if (!box) return;
       const save = async (body, msg) => {
@@ -1549,6 +1555,90 @@ async function renderFirewalls({ refresh = false } = {}) {
   if (form.showhidden) form.showhidden.onchange = () => { fwState.hidden = form.showhidden.checked; draw(); };
   $('#fw-other').onchange = (e) => { fwState.otherProducts = e.target.checked; drawNotices(); };
   $('#fw-refresh').onclick = () => renderFirewalls({ refresh: true });
+}
+
+// ---------- Kunde per E-Mail über Handlungsbedarf an der Firewall informieren ----------
+async function openFirewallMailDialog(dev, onDone) {
+  const back = document.createElement('div');
+  back.className = 'modal-back';
+  back.innerHTML = '<div class="modal" role="dialog" aria-modal="true" aria-labelledby="fm-title"><p class="loading">Bereite E-Mail vor …</p></div>';
+  document.body.append(back);
+  const modal = back.querySelector('.modal');
+  const close = () => { back.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  const preview = (keys) => api('/security/firewalls/mail/preview', { method: 'POST', body: { key: dev.key, ...(keys ? { keys } : {}) } });
+  let p;
+  try { p = await preview(); } catch (e) {
+    modal.innerHTML = `<div class="banner crit"><div><b>E-Mail kann nicht vorbereitet werden</b>${esc(e.message)}</div></div><button class="btn" type="button" data-close>Schließen</button>`;
+    modal.querySelector('[data-close]').onclick = close;
+    return;
+  }
+  modal.innerHTML = `
+    <h2 id="fm-title" style="margin-bottom:4px">Kunde informieren</h2>
+    <p class="muted" style="margin:0 0 14px">${esc(p.customer.name)}${p.party ? ` · weclapp: ${esc(p.party.name)}${p.party.number ? ` (${esc(p.party.number)})` : ''}` : ''}${p.from ? `<br>Absender: ${esc(p.from)}` : ''}${dev.contract === false ? '<br>Nur intern: kein Firewall-Vertrag in weclapp gefunden.' : ''}</p>
+    ${p.canSend ? '' : '<div class="banner info"><div><b>Direkter Versand noch nicht eingerichtet</b>Die fertige E-Mail wird in deinem Mailprogramm geöffnet, senden musst du sie dort.</div></div>'}
+    <form id="fm-form">
+      <div class="field"><label>Firewalls</label><ul class="fm-dev">${p.devices.map((x) => `<li><label class="check"><input type="checkbox" value="${esc(x.key)}" checked><span>${esc(x.name)} <span class="muted small">${esc(x.model)}${x.last ? ` · informiert am ${date(x.last.at)} von ${esc(x.last.by)}` : ''}</span></span></label></li>`).join('')}</ul></div>
+      <div class="field"><label for="fm-to">An</label><input id="fm-to" list="fm-list" required autocomplete="off" value="${esc(p.recipients[0]?.email || '')}" placeholder="mehrere durch Komma trennen"><datalist id="fm-list">${p.recipients.map((r) => `<option value="${esc(r.email)}">${esc(r.name)}</option>`).join('')}</datalist>
+        ${p.recipientNote ? `<span class="muted small">${esc(p.recipientNote)}</span>` : p.recipients.length > 1 ? `<span class="muted small">Weitere in weclapp: ${p.recipients.slice(1, 8).map((r) => `${esc(r.name)} (${esc(r.email)})`).join(', ')}</span>` : ''}</div>
+      <div class="field"><label for="fm-cc">Kopie (optional)</label><input id="fm-cc" autocomplete="off"></div>
+      <div class="field"><label for="fm-subject">Betreff</label><input id="fm-subject" maxlength="200" required value="${esc(p.subject)}"></div>
+      <div class="field"><label for="fm-text">Text</label><textarea id="fm-text" rows="16" required>${esc(p.text)}</textarea></div>
+      <p id="fm-error" class="error" role="alert" hidden></p>
+      <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap"><button class="btn ghost" type="button" data-close>Abbrechen</button>${p.canSend ? '' : '<button class="btn" type="button" id="fm-done" hidden>Als gesendet vermerken</button>'}<button class="btn primary" type="submit" id="fm-submit">${p.canSend ? 'E-Mail senden' : 'Im Mailprogramm öffnen'}</button></div>
+    </form>`;
+  const el = (id) => modal.querySelector(`#fm-${id}`);
+  const boxes = [...modal.querySelectorAll('.fm-dev input')], btn = el('submit'), err = el('error');
+  const keys = () => boxes.filter((b) => b.checked).map((b) => b.value);
+  const fault = (m) => { err.textContent = m; err.hidden = !m; };
+  let auto = { subject: p.subject, text: p.text }, seq = 0;
+  const label = btn.textContent;
+  boxes.forEach((b) => (b.onchange = async () => {
+    const mine = ++seq;
+    fault('');
+    if (!keys().length) { btn.disabled = true; return; }
+    // von Hand geänderten Text nie überschreiben
+    if (el('text').value !== auto.text || el('subject').value !== auto.subject) { btn.disabled = false; fault('Du hast den Text geändert. Bitte die Geräte im Text selbst anpassen.'); return; }
+    btn.disabled = true;
+    try {
+      const n = await preview(keys());
+      if (mine !== seq) return;
+      if (el('text').value === auto.text && el('subject').value === auto.subject) { auto = { subject: n.subject, text: n.text }; el('text').value = n.text; el('subject').value = n.subject; }
+      btn.disabled = false;
+    } catch (e) { if (mine === seq) { fault(e.message); btn.disabled = false; } }
+  }));
+  const submit = async (manual) => {
+    const r = await api('/security/firewalls/mail', { method: 'POST', body: { key: dev.key, keys: keys(), to: el('to').value, cc: el('cc').value, subject: el('subject').value, text: el('text').value, manual } });
+    close();
+    toast(r.warning || (manual ? 'Als gesendet vermerkt' : `E-Mail an ${r.to.join(', ')} gesendet`), Boolean(r.warning));
+    onDone?.();
+  };
+  modal.querySelector('[data-close]').onclick = close;
+  if (el('done')) el('done').onclick = () => submit(true).catch((e) => fault(e.message));
+  el('to').focus();
+  el('form').onsubmit = async (e) => {
+    e.preventDefault();
+    fault('');
+    if (!p.canSend) {
+      const split = (v) => v.split(/[,;]/).map((s) => s.trim()).filter(Boolean).map(encodeURIComponent).join(',');
+      const cc = split(el('cc').value);
+      const base = `mailto:${split(el('to').value)}?subject=${encodeURIComponent(el('subject').value)}${cc ? `&cc=${cc}` : ''}`;
+      const full = `${base}&body=${encodeURIComponent(el('text').value.replace(/\r?\n/g, '\r\n'))}`;
+      // Windows/Outlook schneidet lange mailto-Links ab: dann Text über die Zwischenablage
+      const open = (href) => Object.assign(document.createElement('a'), { href }).click();
+      if (full.length <= 1900) open(full);
+      else {
+        try { await navigator.clipboard.writeText(el('text').value); } catch { fault('Der Text ist zu lang für die Übergabe. Bitte selbst kopieren und in die E-Mail einfügen.'); }
+        open(base);
+        if (err.hidden) toast('Text ist in der Zwischenablage: in der E-Mail mit Strg+V einfügen');
+      }
+      el('done').hidden = false;
+      return;
+    }
+    btn.disabled = true; btn.textContent = 'Wird gesendet …';
+    try { await submit(false); } catch (ex) { fault(ex.message); btn.disabled = false; btn.textContent = label; }
+  };
 }
 
 // ---------- Tickets aus einer Security-Meldung (je betroffenem Kunden eines) ----------

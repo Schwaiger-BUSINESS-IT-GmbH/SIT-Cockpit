@@ -29,6 +29,7 @@ const assets = [
   asset('S124FDEMO0000010', 'FortiSwitch 124F', 300),
 ];
 
+export const sentMails = []; // im Demo-/Testbetrieb „gesendete“ Mails
 const ui = (id, name, model, shortname, version, updateAvailable, extra = {}) => ({ id, mac: id, name, model, shortname, ip: '192.0.2.20', productLine: 'network', status: 'online', version, firmwareStatus: updateAvailable ? 'updateAvailable' : 'upToDate', updateAvailable, isConsole: true, isManaged: true, startupTime: new Date(now - 20 * D).toISOString(), adoptionTime: null, note: null, uidb: {}, ...extra });
 const hosts = [
   { hostId: 'demo:1', hostName: 'Gemeindeamt Neukirchen', updatedAt: new Date(now).toISOString(), devices: [
@@ -72,6 +73,14 @@ export function firewallMock() {
     if (req.get('X-API-Key') !== 'demo') return res.status(401).json({ code: 'unauthorized', httpStatusCode: 401, message: 'unauthorized' });
     // zwei Seiten, damit das Blättern mitgeprüft wird
     res.json(req.query.nextToken ? { data: hosts.slice(2), httpStatusCode: 200 } : { data: hosts.slice(0, 2), httpStatusCode: 200, nextToken: 'seite-2' });
+  });
+  // Microsoft 365: nimmt Mails an, sendet nichts
+  r.post('/login/:tenant/oauth2/v2.0/token', express.urlencoded({ extended: false }), (req, res) => (req.body.client_secret === 'demo' ? res.json({ access_token: 'demo-graph', expires_in: 3600 }) : res.status(401).json({ error: 'invalid_client', error_description: 'AADSTS7000215: Invalid client secret provided.' })));
+  r.post('/graph/users/:from/sendMail', (req, res) => {
+    if (req.get('authorization') !== 'Bearer demo-graph') return res.status(401).end();
+    if (req.params.from !== 'support@demo.example') return res.status(403).json({ error: { code: 'ErrorAccessDenied' } });
+    sentMails.push({ from: req.params.from, ...req.body });
+    res.status(202).end();
   });
   r.get('/ubiquiti.xml', (req, res) => res.type('application/xml').send(ubiquiti));
   r.get('/firmware.xml', (req, res) => res.type('application/xml').send(firmware));

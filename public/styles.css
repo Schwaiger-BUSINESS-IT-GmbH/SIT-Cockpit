@@ -491,6 +491,10 @@ button.ag-row[aria-pressed="true"] { background: var(--surface-2, rgba(0,0,0,.06
 .fw-detail p { margin: 6px 0; }
 .fw-vpn { color: var(--warn); }
 div.fw-vpn { font-weight: 600; }
+.fw-mail { margin-top: 6px; white-space: nowrap; }
+.fm-dev { list-style: none; margin: 0; padding: 0; }
+.modal .fm-dev .check { margin: 2px 0; font-weight: 400; align-items: center; }
+.modal .fm-dev .check input { width: 20px; min-height: 20px; padding: 0; }
 .fw-adv { max-height: 340px; overflow: auto; margin: 6px 0; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
 .fw-map { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
 .fw-map select { height: 34px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; max-width: 100%; }

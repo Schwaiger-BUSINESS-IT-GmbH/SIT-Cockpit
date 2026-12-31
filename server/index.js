@@ -16,6 +16,7 @@ import * as security from './security.js';
 import * as secTickets from './security-tickets.js';
 import * as firewalls from './firewalls.js';
 import { addContracts } from './firewall-contracts.js';
+import * as fwMail from './firewall-mail.js';
 import * as pauses from './pauses.js';
 import * as backups from './backups.js';
 import * as followup from './followup.js';
@@ -147,7 +148,10 @@ api.get('/security/summary', h(async (req, res) => {
   res.json(sum && { ...sum, firewalls: fw });
 }));
 // Kundenfirewalls mit Patchstand (FortiGate Cloud, FortiCare, UniFi Site Manager)
-api.get('/security/firewalls', h(async (req, res) => res.json(await addContracts(await firewalls.firewallReport({ force: req.query.refresh === '1' }), req.session.token))));
+api.get('/security/firewalls', h(async (req, res) => res.json({ ...await addContracts(await firewalls.firewallReport({ force: req.query.refresh === '1' }), req.session.token), mails: fwMail.lastMails() })));
+// Kunden über Handlungsbedarf informieren: Vorschau und Versand (nur auf Knopfdruck)
+api.post('/security/firewalls/mail/preview', h(async (req, res) => res.json(await fwMail.prepare(req.session.token, req.body || {}, req.session))));
+api.post('/security/firewalls/mail', h(async (req, res) => res.json(await fwMail.send(req.session.token, req.body || {}, req.session))));
 api.put('/security/firewalls/map', h(async (req, res) => {
   const { key, customerId, hidden } = req.body || {};
   res.json(await firewalls.setFirewallMap(key, { customerId, hidden: hidden === true }, req.session.name || req.session.userId));

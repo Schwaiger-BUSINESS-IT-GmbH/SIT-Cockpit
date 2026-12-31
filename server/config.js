@@ -94,6 +94,15 @@ export const config = {
     // weclapp-Verträge mit diesem Muster in Vertragsname, Position oder Artikel gelten als Firewall-Vertrag
     contractPattern: process.env.FIREWALL_CONTRACT_PATTERN || 'firewall',
   },
+  // ---------- E-Mail an Kunden (Microsoft 365, genau ein Absenderpostfach) ----------
+  mail: {
+    tenantId: demo ? 'demo' : process.env.MAIL_TENANT_ID || '',
+    clientId: demo ? 'demo' : process.env.MAIL_CLIENT_ID || '',
+    clientSecret: demo ? 'demo' : process.env.MAIL_CLIENT_SECRET || '',
+    from: demo ? 'support@demo.example' : process.env.MAIL_FROM || '',
+    loginUrl: demo ? `${self}/__mock/firewalls/login` : 'https://login.microsoftonline.com',
+    graphUrl: demo ? `${self}/__mock/firewalls/graph` : 'https://graph.microsoft.com/v1.0',
+  },
   // Interner Kostensatz je Technikerstunde (Lohn + Nebenkosten) für die Vertragsrentabilität
   internalHourlyCost: num(process.env.INTERNAL_HOURLY_COST, 60),
   // Artikel/Kategorien mit diesem Muster im Namen gelten als Wartungsleistung (tragen Stunden)

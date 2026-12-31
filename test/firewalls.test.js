@@ -12,11 +12,12 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-fw-'));
 const { config, unifiKeysFrom } = await import('../server/config.js');
 const { securityMock } = await import('../server/mock/security.js');
 const { ateraMock } = await import('../server/mock/atera.js');
-const { firewallMock } = await import('../server/mock/firewalls.js');
+const { firewallMock, sentMails } = await import('../server/mock/firewalls.js');
 const { weclappMock } = await import('../server/mock/weclapp.js');
 const R = await import('../server/firewall-rules.js');
 const { addContracts, firewallParties } = await import('../server/firewall-contracts.js');
 const fw = await import('../server/firewalls.js');
+const fm = await import('../server/firewall-mail.js');
 
 let server, broken = null;
 before(async () => {
@@ -335,6 +336,72 @@ test('Mehrere UniFi-Zugänge: alle Einstellungen gelesen, ein kaputter Schlüsse
     assert.match(src(r).warning, /Schlüssel 2: .*401/);
     assert.ok(!JSON.stringify(r).includes('falsch'));
   } finally { config.firewalls.unifiKeys = unifiKeys; await fw.firewallReport({ force: true }); }
+});
+
+test('Kunden-Mail: Text je Lage verständlich, ohne Angriffsdetails', () => {
+  const notices = new Map([['a', { title: 'Heap overflow in SSL-VPN pre-authentication' }], ['b', { title: 'Path traversal' }]]);
+  const d = (x) => ({ key: 'fg:1', vendor: 'Fortinet', name: 'FW-1', model: 'FortiGate-60F', serial: 'FGT60FGEHEIM', version: '7.2.13', target: '7.6.9', affected: [], patch: 'outdated', ...x });
+  const hit = (key, x = {}) => ({ key, severity: 'high', ...x });
+  const text = (x) => fm.deviceText(d(x), notices);
+  assert.match(text({ patch: 'critical', affected: [hit('a', { exploited: true })] }), /bereits für Angriffe ausgenutzt.*SSL-VPN, sofern Sie ihn verwenden.*aktualisieren/s);
+  assert.doesNotMatch(text({ patch: 'critical', affected: [hit('b', { severity: 'critical' })] }), /SSL-VPN|ausgenutzt/);
+  assert.doesNotMatch(text({}), /Sicherheitslücke/); // nur Update verfügbar: keine Lücke behaupten
+  assert.match(text({ vpn: { version: '7.6.9' } }), /entfällt der bisherige Fernzugriff über SSL-VPN/);
+  assert.doesNotMatch(text({ vpn: { version: '7.6.9' }, target: '7.4.14' }), /entfällt/); // erst beim späteren Zweigwechsel
+  assert.match(text({ replace: true, target: null }), /durch ein aktuelles Modell ersetzt/);
+  assert.doesNotMatch(text({ replace: true, target: null }), /aktualisieren/);
+  assert.match(text({ support: { state: 'expired' } }), /Herstellerlizenz/);
+  // Version, Seriennummer und CVE gehören nicht in eine offene Mail
+  assert.doesNotMatch(text({ patch: 'critical', affected: [hit('a', { exploited: true })] }), /7\.\d|FGT60F|CVE|FG-IR/);
+  assert.doesNotMatch(fm.mailParts([d({})], { name: 'X' }).subject, /Sicherheit/);
+});
+
+test('Kunden-Mail: Vorschau, Versand, Verlauf und Schutz vor Fehlversand', async () => {
+  const token = 'demo-rene', session = { name: 'Rene Schwaiger', userId: '101' };
+  const r = await fw.firewallReport({ force: true });
+  const h = dev(r, 'FW-HUBER-FG60F');
+  const p = await fm.prepare(token, { key: h.key }, session);
+  assert.equal(p.customer.name, 'Bäckerei Huber GmbH');
+  assert.ok(p.recipients[0].email.includes('@'), JSON.stringify(p));
+  assert.ok(p.devices.some((x) => x.key === h.key));
+  assert.ok(p.text.includes('FW-HUBER-FG60F') && p.text.includes('Rene Schwaiger'));
+  assert.equal(p.canSend, true);
+  const body = { key: h.key, keys: [h.key], to: p.recipients[0].email, cc: '', subject: p.subject, text: `${p.text}\n<b>x</b>` };
+  const n = sentMails.length;
+  // ungültig: nichts wird gesendet oder vermerkt
+  await assert.rejects(fm.send(token, { ...body, to: 'keine-adresse' }, session), /keine gültige/);
+  await assert.rejects(fm.send(token, { ...body, to: 'a@b.at, x' }, session), /keine gültige/);
+  await assert.rejects(fm.send(token, { ...body, to: '' }, session), /E-Mail-Adresse eintragen/);
+  await assert.rejects(fm.send(token, { ...body, keys: [dev(r, 'FW-GRUBER-FG40F').key] }, session), /mindestens ein Gerät/); // fremder Kunde
+  await assert.rejects(fm.prepare(token, { key: dev(r, 'FW-LANG-FG80F').key }, session), /kein Handlungsbedarf|Kunden zuordnen/);
+  config.mail.clientSecret = 'falsch-geheim';
+  try { await assert.rejects(fm.send(token, body, session), (e) => /AADSTS7000215/.test(e.message) && !e.message.includes('falsch-geheim')); } finally { config.mail.clientSecret = 'demo'; }
+  assert.equal(sentMails.length, n);
+  assert.equal(fm.lastMails()[h.key], undefined);
+  // Doppelklick: genau eine Mail
+  const two = await Promise.allSettled([fm.send(token, body, session), fm.send(token, body, session)]);
+  assert.deepEqual(two.map((x) => x.status).sort(), ['fulfilled', 'rejected']);
+  await assert.rejects(fm.send(token, body, session), /gerade schon/);
+  assert.equal(sentMails.length, n + 1);
+  const m = sentMails.at(-1);
+  assert.equal(m.message.toRecipients[0].emailAddress.address, p.recipients[0].email);
+  assert.ok(m.message.body.content.includes('&lt;b&gt;x&lt;/b&gt;'));
+  assert.equal(m.saveToSentItems, true);
+  assert.equal(fm.lastMails()[h.key].by, 'Rene Schwaiger');
+  // Postfach nicht freigegeben, und Versand nicht eingerichtet: nur vermerken geht
+  const g = dev(r, 'FW-GRUBER-FG40F'), other = { ...body, key: g.key, keys: [g.key] };
+  const { from } = config.mail;
+  try {
+    config.mail.from = 'chef@demo.example';
+    await assert.rejects(fm.send(token, other, session), /erlaubt den Versand/);
+    config.mail.from = '';
+    assert.equal((await fm.prepare(token, { key: g.key }, session)).canSend, false);
+    await assert.rejects(fm.send(token, other, session), /nicht eingerichtet/);
+    assert.equal(fm.lastMails()[g.key], undefined);
+    await fm.send(token, { ...other, manual: true }, session);
+    assert.ok(fm.lastMails()[g.key]);
+  } finally { config.mail.from = from; }
+  assert.equal(sentMails.length, n + 1);
 });
 
 test('Zugang fehlt: Quelle als nicht eingerichtet, Atera-Firewalls bleiben sichtbar', async () => {
